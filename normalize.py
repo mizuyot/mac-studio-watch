@@ -217,12 +217,12 @@ def make_spec_key(parts: dict[str, Any]) -> str:
 
 
 def _regex_confident(parts: dict[str, Any]) -> bool:
-    """チップ確定 + (RAM or SSD or コア) のいずれかがあれば第一段で十分。"""
+    """チップ + RAM が取れていれば第一段で十分（SSDは任意）。"""
     if parts.get("junk"):
         return True
     if not parts.get("chip"):
         return False
-    return bool(parts.get("ram_gb") or parts.get("ssd_gb") or parts.get("cpu_cores"))
+    return bool(parts.get("ram_gb"))
 
 
 def _litellm_extract(title: str) -> Optional[dict[str, Any]]:
@@ -327,31 +327,35 @@ def _ai_extract(title: str) -> Optional[dict[str, Any]]:
     return _ollama_extract(title)
 
 
-def normalize_title(title: str, *, use_ai: bool = True) -> str:
-    """タイトル → spec_key。辞書ヒット優先。"""
+def normalize_title(title: str, *, use_ai: bool = True, dict_key: Optional[str] = None) -> str:
+    """タイトル → spec_key。辞書ヒット優先。dict_key で辞書キーを指定可。"""
     title = (title or "").strip()
     if not title:
         return "UNKNOWN"
+    store_key = (dict_key or title).strip()
 
     d = _load_dict()
-    if title in d:
-        return d[title]
+    if store_key in d and dict_key is None:
+        old = d[store_key]
+        if old != "UNKNOWN" and "/NA/" not in old and not old.endswith("/NA"):
+            return old
 
     enriched = enrich_title(title)
     parts = extract_regex(enriched)
     if parts.get("junk"):
         key = "UNKNOWN"
-        d[title] = key
+        d[store_key] = key
         _save_dict(d)
         return key
 
     if _regex_confident(parts):
         key = make_spec_key(parts)
-        d[title] = key
+        d[store_key] = key
         _save_dict(d)
         return key
 
     if use_ai:
+        print(f"[normalize] AI fallback for: {enriched[:100]}")
         ai = _ai_extract(enriched)
         if ai:
             if ai.get("junk"):
@@ -364,11 +368,9 @@ def normalize_title(title: str, *, use_ai: bool = True) -> str:
                     "ram_gb": ai.get("ram_gb") or parts.get("ram_gb"),
                     "ssd_gb": ai.get("ssd_gb") or parts.get("ssd_gb"),
                 }
-                # chip 正規化
                 chip = merged.get("chip")
                 if isinstance(chip, str):
                     chip_c = re.sub(r"\s+", "", chip)
-                    chip_c = chip_c.replace("ultra", "Ultra").replace("max", "Max")
                     for pat, name in CHIP_PATTERNS:
                         if pat.search(chip) or pat.search(chip_c):
                             merged["chip"] = name
@@ -376,13 +378,12 @@ def normalize_title(title: str, *, use_ai: bool = True) -> str:
                     else:
                         merged["chip"] = chip_c
                 key = make_spec_key(merged)
-            d[title] = key
+            d[store_key] = key
             _save_dict(d)
             return key
 
-    # AI も失敗 → 判明分だけでキー（チップだけでも）
     key = make_spec_key(parts)
-    d[title] = key
+    d[store_key] = key
     _save_dict(d)
     return key
 
@@ -399,12 +400,86 @@ def parse_ram_from_key(spec_key: str) -> Optional[int]:
         return None
 
 
-def is_alert_target(spec_key: str) -> bool:
-    """RAM 96GB以上の M3 Ultra / M4世代 Ultra。"""
+def parse_ssd_from_key(spec_key: str) -> Optional[int]:
+    if not spec_key or spec_key == "UNKNOWN":
+        return None
+    parts = spec_key.split("/")
+    if len(parts) < 4:
+        return None
+    try:
+        return int(parts[3]) if parts[3] != "NA" else None
+    except ValueError:
+        return None
+
+
+def is_ultra(spec_key: str) -> bool:
     if not spec_key or spec_key == "UNKNOWN":
         return False
     chip = spec_key.split("/")[0]
+    return chip in ("M1Ultra", "M2Ultra", "M3Ultra", "M4Ultra")
+
+
+def is_alert_target(spec_key: str) -> bool:
+    """整備済アラート: Ultra世代(M1〜M4)なら RAM を問わず通知。"""
+    return is_ultra(spec_key)
+
+
+def format_ram(spec_key: str) -> str:
     ram = parse_ram_from_key(spec_key)
-    if ram is None or ram < 96:
-        return False
-    return chip in ("M3Ultra", "M4Ultra")
+    return f"{ram}GB" if ram else "RAM不明"
+
+
+def format_ssd(spec_key: str) -> str:
+    ssd = parse_ssd_from_key(spec_key)
+    if ssd is None:
+        return "—"
+    if ssd >= 1024 and ssd % 1024 == 0:
+        return f"{ssd // 1024}TB"
+    return f"{ssd}GB"
+
+
+def format_spec_human(spec_key: str) -> str:
+    """内部キーはそのまま、表示だけ人間可読に。"""
+    if not spec_key or spec_key == "UNKNOWN":
+        return "不明"
+    parts = spec_key.split("/")
+    chip = parts[0] if parts else "—"
+    # M3Ultra → M3 Ultra
+    chip_h = re.sub(r"(M[1-4])(Ultra|Max|Pro)?", lambda m: f"{m.group(1)} {m.group(2) or ''}".strip(), chip)
+    cores = parts[1] if len(parts) > 1 else "NA"
+    if cores != "NA" and re.match(r"^\d+C\d+G$", cores):
+        m = re.match(r"^(\d+)C(\d+)G$", cores)
+        cores_h = f"{m.group(1)}C/{m.group(2)}G"
+    else:
+        cores_h = cores
+    ram_h = format_ram(spec_key) if format_ram(spec_key) != "RAM不明" else "RAM不明"
+    ssd_h = format_ssd(spec_key)
+    return f"{chip_h} · {cores_h} · {ram_h} · {ssd_h}"
+
+
+def normalize_text(text: str, *, use_ai: bool = True, dict_key: Optional[str] = None) -> str:
+    """
+    タイトル+詳細テキストから spec_key を作る。
+    dict_key: 辞書に残すキー（通常は元タイトル）。省略時は text。
+    """
+    text = (text or "").strip()
+    if not text:
+        return "UNKNOWN"
+    key_for_dict = (dict_key or text).strip()
+
+    d = _load_dict()
+    if key_for_dict in d:
+        old = d[key_for_dict]
+        has_detail = text.strip() != key_for_dict and len(text) > len(key_for_dict) + 10
+        # フルキーは再利用
+        if old != "UNKNOWN" and "/NA/" not in old and not old.endswith("/NA"):
+            return old
+        # UNKNOWN で詳細も増えていない → 再AIしない
+        if old == "UNKNOWN" and not has_detail:
+            return old
+        # NA で詳細なし → 再利用（詳細があるときだけ再抽出）
+        if "/NA/" in old or old.endswith("/NA"):
+            if not has_detail:
+                return old
+
+    return normalize_title(text, use_ai=use_ai, dict_key=key_for_dict)

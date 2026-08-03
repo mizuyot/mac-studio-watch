@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parent
 # 自前 .env → Royal Pop .env の順で読む（Webhook/DB の流用）
 load_dotenv(ROOT / ".env")
 load_dotenv(Path.home() / "royalpop" / ".env")
-load_dotenv(Path("/Users/yota/royalpop/.env"))
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS mac_studio_prices (
@@ -29,7 +28,8 @@ CREATE TABLE IF NOT EXISTS mac_studio_prices (
     condition   TEXT,
     is_sold     BOOLEAN DEFAULT FALSE,
     in_stock    BOOLEAN,
-    url         TEXT
+    url         TEXT,
+    item_grade  TEXT
 );
 CREATE TABLE IF NOT EXISTS mac_studio_fetch_log (
     id          SERIAL PRIMARY KEY,
@@ -43,6 +43,10 @@ CREATE INDEX IF NOT EXISTS idx_msp_fetched ON mac_studio_prices(fetched_at);
 CREATE INDEX IF NOT EXISTS idx_msp_source_spec ON mac_studio_prices(source, spec_key);
 CREATE INDEX IF NOT EXISTS idx_msp_spec ON mac_studio_prices(spec_key);
 CREATE INDEX IF NOT EXISTS idx_msfl_fetched ON mac_studio_fetch_log(fetched_at);
+"""
+
+ALTER_SQL = """
+ALTER TABLE mac_studio_prices ADD COLUMN IF NOT EXISTS item_grade TEXT;
 """
 
 
@@ -77,6 +81,7 @@ def ensure_schema() -> None:
     with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(SCHEMA_SQL)
+            cur.execute(ALTER_SQL)
 
 
 def insert_price(
@@ -89,16 +94,20 @@ def insert_price(
     is_sold: bool = False,
     in_stock: Optional[bool] = None,
     url: Optional[str] = None,
+    item_grade: Optional[str] = None,
     fetched_at: Optional[datetime] = None,
     conn=None,
 ) -> None:
     ts = fetched_at or datetime.now(timezone.utc)
     sql = """
     INSERT INTO mac_studio_prices
-      (fetched_at, source, spec_key, title_raw, price_jpy, condition, is_sold, in_stock, url)
-    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+      (fetched_at, source, spec_key, title_raw, price_jpy, condition, is_sold, in_stock, url, item_grade)
+    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
     """
-    args = (ts, source, spec_key, title_raw, price_jpy, condition, is_sold, in_stock, url)
+    args = (
+        ts, source, spec_key, title_raw, price_jpy, condition,
+        is_sold, in_stock, url, item_grade,
+    )
 
     def _run(c):
         with c.cursor() as cur:
@@ -126,6 +135,7 @@ def insert_prices(rows: list[dict[str, Any]], fetched_at: Optional[datetime] = N
                 is_sold=bool(r.get("is_sold", False)),
                 in_stock=r.get("in_stock"),
                 url=r.get("url"),
+                item_grade=r.get("item_grade"),
                 fetched_at=ts,
                 conn=conn,
             )

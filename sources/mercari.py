@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""メルカリ — 出品中 + 売り切れ（Playwright）。連続失敗3回で当日スキップ。"""
+"""メルカリ — 出品中 + 売り切れ（Playwright・詳細から仕様/状態）。"""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote
 
+import detail_specs
 import http_util
 import normalize
 
@@ -20,10 +21,12 @@ FAIL_COUNT = ROOT / "data" / f"mercari_fail_{date.today().isoformat()}.json"
 SOURCE = "mercari"
 SEARCH_BASE = "https://jp.mercari.com/search?keyword=" + quote("Mac Studio")
 MAX_PAGES = 3
+MAX_DETAIL = 24  # 詳細訪問の上限（間隔あり）
 ACCESSORY_RE = re.compile(
     r"スタンド|ケース|カバー|ロック|マウント|ドック|ケーブル|Display|箱のみ|付属品のみ",
     re.I,
 )
+MIN_BODY_JPY = 100_000  # 明らかな非本体は詳細スキップ（保存はする）
 
 
 def _fail_count() -> int:
@@ -66,7 +69,6 @@ def _parse_price(text: str) -> Optional[int]:
 
 
 def _scrape_status(status: str) -> list[dict[str, Any]]:
-    """status: on_sale | sold_out"""
     from playwright.sync_api import sync_playwright
 
     items: list[dict[str, Any]] = []
@@ -87,11 +89,11 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                     raise PermissionError(f"robots禁止: {url}")
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(2500)
-                # 商品リンク
                 links = page.query_selector_all('a[href*="/item/"]')
                 if not links:
-                    # セレクタ変更時のフォールバック
-                    links = page.query_selector_all("a[data-testid='thumbnail-link'], a[href*='/item/m']")
+                    links = page.query_selector_all(
+                        "a[data-testid='thumbnail-link'], a[href*='/item/m']"
+                    )
                 batch = 0
                 for a in links:
                     href = a.get_attribute("href") or ""
@@ -99,7 +101,6 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                         continue
                     if not href.startswith("http"):
                         href = "https://jp.mercari.com" + href
-                    # 正規化URL
                     m = re.search(r"(/item/[a-zA-Z0-9]+)", href)
                     if m:
                         href = "https://jp.mercari.com" + m.group(1)
@@ -109,7 +110,6 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                         text = a.inner_text() if a else ""
                     except Exception:
                         text = ""
-                    # 親カードからタイトル・価格を取る
                     parent_text = text
                     try:
                         parent_text = a.evaluate(
@@ -121,7 +121,6 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                     except Exception:
                         parent_text = text
                     if "Mac Studio" not in parent_text and "MacStudio" not in parent_text:
-                        # 画像alt等で取れない場合はスキップ
                         if "Mac" not in parent_text:
                             continue
                     title_line = parent_text.strip().split("\n")[0].strip()
@@ -129,7 +128,6 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                         continue
                     if "Mac Studio" not in title_line and "Mac Studio" not in parent_text:
                         continue
-                    # タイトル候補: Mac Studio を含む行
                     title = title_line
                     for line in parent_text.split("\n"):
                         if "Mac Studio" in line or "MacStudio" in line:
@@ -150,6 +148,30 @@ def _scrape_status(status: str) -> list[dict[str, Any]]:
                 if batch == 0 and page_i > 1:
                     break
                 time.sleep(http_util.MIN_INTERVAL_SEC)
+
+            # 詳細ページで仕様・状態を補完
+            detail_n = 0
+            for it in items:
+                if detail_n >= MAX_DETAIL:
+                    break
+                price = it.get("price_jpy")
+                if price is not None and price < MIN_BODY_JPY:
+                    continue
+                url = it.get("url")
+                if not url:
+                    continue
+                try:
+                    if not http_util.robots_allowed(url):
+                        continue
+                    page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                    page.wait_for_timeout(1200)
+                    blob, grade = detail_specs.mercari_detail(page)
+                    it["spec_blob"] = blob
+                    it["item_grade"] = grade
+                    detail_n += 1
+                    time.sleep(http_util.MIN_INTERVAL_SEC)
+                except Exception as e:
+                    print(f"[mercari] detail fail {url}: {e}")
         finally:
             context.close()
             browser.close()
@@ -166,23 +188,32 @@ def fetch() -> list[dict[str, Any]]:
         sold = _scrape_status("sold_out")
         raw_items = on_sale + sold
         if not raw_items:
-            # 0件は成功扱い（在庫なし）。bot検知で空の可能性もあるが捏造しない。
             _reset_fail()
             return []
 
         rows: list[dict[str, Any]] = []
         for it in raw_items:
-            spec = normalize.normalize_title(it["title_raw"])
+            title = it["title_raw"]
+            blob = title
+            if it.get("spec_blob"):
+                blob = f"{title} / {it['spec_blob']}"
+            # UNKNOWNも含めて保存（表示側で全件出す）
+            spec = normalize.normalize_text(blob, dict_key=title)
+            grade = it.get("item_grade")
+            cond = "used"
+            if grade and "新品" in grade:
+                cond = "used"  # メルカリ出品は流通品扱い。gradeは別欄
             rows.append(
                 {
                     "source": SOURCE,
                     "spec_key": spec,
-                    "title_raw": it["title_raw"],
+                    "title_raw": title,
                     "price_jpy": it.get("price_jpy"),
-                    "condition": "used",
+                    "condition": cond,
                     "is_sold": bool(it.get("is_sold")),
                     "in_stock": it.get("in_stock"),
                     "url": it.get("url"),
+                    "item_grade": grade,
                 }
             )
         _reset_fail()

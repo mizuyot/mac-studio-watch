@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import db
 import normalize
 import notify
+import pricing
 
 JST = ZoneInfo("Asia/Tokyo")
 
@@ -20,28 +21,26 @@ def _fmt_yen(n: Optional[int]) -> str:
     return f"¥{n:,}"
 
 
-def _msrp_for(spec_key: str) -> Optional[int]:
-    """直近の apple_new 定価（同じchip優先、なければ全体最安の定価行）。"""
+def _msrp_exact(spec_key: str) -> Optional[int]:
+    """spec_key 完全一致の apple_new 定価のみ。無ければ None（近似禁止）。"""
+    if not spec_key or spec_key == "UNKNOWN":
+        return None
     rows = db.query(
         """
-        SELECT price_jpy, spec_key FROM mac_studio_prices
+        SELECT price_jpy FROM mac_studio_prices
         WHERE source='apple_new' AND price_jpy IS NOT NULL
-          AND fetched_at > now() - interval '7 days'
+          AND spec_key = %s
+          AND fetched_at > now() - interval '14 days'
         ORDER BY fetched_at DESC
-        LIMIT 50
-        """
+        LIMIT 1
+        """,
+        (spec_key,),
     )
-    if not rows:
-        return None
-    chip = spec_key.split("/")[0] if spec_key else ""
-    for r in rows:
-        if r["spec_key"].split("/")[0] == chip:
-            return r["price_jpy"]
-    return rows[0]["price_jpy"]
+    return rows[0]["price_jpy"] if rows else None
 
 
 def check_refurb_alerts(rows: list[dict[str, Any]]) -> list[str]:
-    """整備済品の新規狙いスペックを Discord 通知。戻り値は送信文面。"""
+    """整備済に Ultra が出たら RAM 問わず通知。"""
     sent: list[str] = []
     day = datetime.now(JST).date().isoformat()
     for r in rows:
@@ -55,13 +54,15 @@ def check_refurb_alerts(rows: list[dict[str, Any]]) -> list[str]:
             continue
         if db.alert_already_sent_today(spec, price, day):
             continue
-        msrp = _msrp_for(spec)
+        msrp = _msrp_exact(spec)
+        pct = pricing.discount_pct(price, msrp)
         diff = ""
-        if msrp and msrp > 0:
-            pct = round((1 - price / msrp) * 100)
-            diff = f"（定価比 -{pct}%）"
+        if pct is not None:
+            diff = f"（{pricing.format_discount_label(pct)}）"
+        human = normalize.format_spec_human(spec)
+        ram = normalize.format_ram(spec)
         msg = (
-            f"🖥️ 整備済品入荷: {spec} {_fmt_yen(price)}{diff}"
+            f"🖥️ 整備済品入荷: {human}（{ram}） {_fmt_yen(price)}{diff}"
             f" <{r.get('url') or ''}>"
         )
         if notify.send_discord(msg):

@@ -1,12 +1,13 @@
 #!/bin/bash
 # 整備済品チェック（毎時）
 set -euo pipefail
-cd /Users/yota/Documents/yotabot/mac_studio_watch
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
 export TZ=Asia/Tokyo
 export PATH="/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:$PATH"
 set -a
 # shellcheck disable=SC1091
 [ -f .env ] && . ./.env
-[ -f /Users/yota/royalpop/.env ] && . /Users/yota/royalpop/.env
+[ -f "$HOME/royalpop/.env" ] && . "$HOME/royalpop/.env"
 set +a
 exec ./.venv/bin/python -u collect.py --refurb-only >> watch.log 2>> watch.err

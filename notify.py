@@ -15,7 +15,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 load_dotenv(Path.home() / "royalpop" / ".env")
-load_dotenv(Path("/Users/yota/royalpop/.env"))
 
 WEBHOOK_ENVS = ("MACSTUDIO_DISCORD_WEBHOOK", "ROYALPOP_DISCORD_WEBHOOK")
 

@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """
-Mac Studio 価格監視サイト（静的HTML）。
-外部通信は Plotly CDN のみ。数値はDB正本のみ（推定なし）。
+Mac Studio Watch v1.1 — 静的HTMLダッシュボード。
+外部通信は Plotly CDN のみ。数値はDB正本のみ（推定・近似禁止）。
 """
 from __future__ import annotations
 
 import html as html_lib
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
-from typing import Any, Optional
+from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
 import db
 import normalize
+import pricing
 
 JST = ZoneInfo("Asia/Tokyo")
 ROOT = Path(__file__).resolve().parent
 OUT_DIR = Path.home() / "Documents" / "yotabot" / "成果物" / "mac_studio_watch"
 OUT_FILE = OUT_DIR / "index.html"
-# GitHub Pages 用（リポジトリの docs/）
 DOCS_FILE = ROOT / "docs" / "index.html"
 
 SOURCE_LABEL = {
@@ -32,8 +32,10 @@ SOURCE_LABEL = {
 }
 COND_LABEL = {"new": "新品", "refurb": "整備済", "used": "中古"}
 
-# 本体としてあり得ない安値は一覧から除外（欠測扱い・捏造しない）
-MIN_BODY_JPY = 150_000
+# チャート用の外れ値フィルタ（在庫一覧には適用しない）
+MIN_BODY_JPY = 100_000
+# 明らかな付属品・ケーブル等を在庫から除外（UNKNOWNは残す）
+MIN_LISTING_JPY = 30_000
 
 
 def _yen(n: Optional[int]) -> str:
@@ -46,18 +48,88 @@ def _esc(s: Any) -> str:
     return html_lib.escape("" if s is None else str(s))
 
 
-def _display_spec(title: str, spec_key: str) -> str:
-    """保存時 UNKNOWN でも型番ヒントで表示用キーを補う（DBは書き換えない）。"""
-    if spec_key and spec_key != "UNKNOWN":
-        return spec_key
-    return normalize.normalize_title(title or "", use_ai=False)
+def _fmt_ts(dt: Any) -> str:
+    """JST の短い日時表示（例: 8/3 19:00）。"""
+    if dt is None:
+        return "—"
+    if getattr(dt, "tzinfo", None) is None:
+        # DB が naive の場合は UTC とみなす
+        from datetime import timezone
+
+        dt = dt.replace(tzinfo=timezone.utc)
+    local = dt.astimezone(JST)
+    return f"{local.month}/{local.day} {local.hour}:{local.minute:02d}"
 
 
-def _current_inventory() -> list[dict[str, Any]]:
+def _next_update_label(now: Optional[datetime] = None) -> str:
+    """次回予定: 7:00 / 19:00 JST（整備済は毎時）。"""
+    now = now or datetime.now(JST)
+    candidates = []
+    for day_offset in (0, 1):
+        base = (now + timedelta(days=day_offset)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        for h in (7, 19):
+            t = base.replace(hour=h)
+            if t > now:
+                candidates.append(t)
+    next_slot = candidates[0] if candidates else now + timedelta(hours=1)
+    next_refurb = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    if next_refurb <= now:
+        next_refurb += timedelta(hours=1)
+    return (
+        f"次回収集 {_fmt_ts(next_slot)}（定時 7:00 / 19:00）"
+        f" · 整備済は毎時（次 {_fmt_ts(next_refurb)}）"
+    )
+
+
+def _msrp_map() -> dict[str, int]:
+    """spec_key 完全一致の apple_new 定価のみ（チップ近似禁止）。"""
+    rows = db.query(
+        """
+        SELECT DISTINCT ON (spec_key)
+          spec_key, price_jpy
+        FROM mac_studio_prices
+        WHERE source = 'apple_new'
+          AND price_jpy IS NOT NULL
+          AND spec_key <> 'UNKNOWN'
+          AND fetched_at > now() - interval '14 days'
+        ORDER BY spec_key, fetched_at DESC
+        """
+    )
+    return {r["spec_key"]: r["price_jpy"] for r in rows}
+
+
+def _msrp_exact(spec_key: str, msrp_by_key: Optional[dict[str, int]] = None) -> Optional[int]:
+    if not spec_key or spec_key == "UNKNOWN":
+        return None
+    if msrp_by_key is not None:
+        return msrp_by_key.get(spec_key)
+    rows = db.query(
+        """
+        SELECT price_jpy FROM mac_studio_prices
+        WHERE source = 'apple_new' AND price_jpy IS NOT NULL
+          AND spec_key = %s
+          AND fetched_at > now() - interval '14 days'
+        ORDER BY fetched_at DESC
+        LIMIT 1
+        """,
+        (spec_key,),
+    )
+    return rows[0]["price_jpy"] if rows else None
+
+
+def _discount_label(price: Optional[int], msrp: Optional[int]) -> str:
+    return pricing.format_discount_label(pricing.discount_pct(price, msrp))
+
+
+def _current_inventory() -> List[dict[str, Any]]:
+    """直近36h・未成約・apple_new除外。UNKNOWN含む。付属品級の安値のみ除外。"""
     rows = db.query(
         """
         SELECT DISTINCT ON (source, COALESCE(url, title_raw))
-          source, spec_key, title_raw, price_jpy, condition, is_sold, in_stock, url, fetched_at
+          source, spec_key, title_raw, price_jpy, condition, item_grade,
+          is_sold, in_stock, url, fetched_at
         FROM mac_studio_prices
         WHERE fetched_at > now() - interval '36 hours'
           AND COALESCE(is_sold, false) = false
@@ -66,15 +138,14 @@ def _current_inventory() -> list[dict[str, Any]]:
         ORDER BY source, COALESCE(url, title_raw), fetched_at DESC
         """
     )
-    out = []
+    out: List[dict[str, Any]] = []
     for r in rows:
         price = r.get("price_jpy")
-        if price is not None and price < MIN_BODY_JPY:
+        if price is not None and price < MIN_LISTING_JPY:
             continue
-        r = dict(r)
-        r["spec_key"] = _display_spec(r.get("title_raw") or "", r.get("spec_key") or "UNKNOWN")
-        # 付属品・不明すぎるものは後ろへ
-        out.append(r)
+        row = dict(r)
+        row["spec_key"] = row.get("spec_key") or "UNKNOWN"
+        out.append(row)
     out.sort(
         key=lambda r: (
             0 if r["spec_key"] != "UNKNOWN" else 1,
@@ -86,21 +157,56 @@ def _current_inventory() -> list[dict[str, Any]]:
     return out
 
 
-def _daily_series() -> dict[str, dict[str, list]]:
+def _sold_listings(days: int = 30) -> List[dict[str, Any]]:
+    """メルカリ成約（直近 days 日）。UNKNOWN含む。"""
     rows = db.query(
         """
-        SELECT fetched_at::date AS d, source, spec_key, title_raw, price_jpy, is_sold
+        SELECT DISTINCT ON (COALESCE(url, title_raw))
+          source, spec_key, title_raw, price_jpy, condition, item_grade,
+          is_sold, url, fetched_at
+        FROM mac_studio_prices
+        WHERE source = 'mercari'
+          AND is_sold = true
+          AND fetched_at > now() - make_interval(days => %s)
+        ORDER BY COALESCE(url, title_raw), fetched_at DESC
+        """,
+        (days,),
+    )
+    out: List[dict[str, Any]] = []
+    for r in rows:
+        price = r.get("price_jpy")
+        if price is not None and price < MIN_LISTING_JPY:
+            continue
+        row = dict(r)
+        row["spec_key"] = row.get("spec_key") or "UNKNOWN"
+        out.append(row)
+    out.sort(
+        key=lambda r: (
+            -(r["fetched_at"].timestamp() if r.get("fetched_at") else 0),
+            r["price_jpy"] is None,
+            r["price_jpy"] or 10**12,
+        )
+    )
+    return out
+
+
+def _daily_series() -> dict[str, dict[str, list]]:
+    """スペック別日次系列。MIN_BODY_JPY 未満は外れ値として除外。UNKNOWNは出さない。"""
+    rows = db.query(
+        """
+        SELECT fetched_at::date AS d, source, spec_key, price_jpy, is_sold
         FROM mac_studio_prices
         WHERE price_jpy IS NOT NULL
           AND price_jpy >= %s
           AND fetched_at > now() - interval '90 days'
+          AND spec_key <> 'UNKNOWN'
         ORDER BY d
         """,
         (MIN_BODY_JPY,),
     )
     bucket: dict[tuple, list[int]] = defaultdict(list)
     for r in rows:
-        spec = _display_spec(r.get("title_raw") or "", r.get("spec_key") or "UNKNOWN")
+        spec = r.get("spec_key") or "UNKNOWN"
         if spec == "UNKNOWN":
             continue
         d = str(r["d"])
@@ -120,7 +226,13 @@ def _daily_series() -> dict[str, dict[str, list]]:
     out: dict[str, dict[str, list]] = {}
     for spec in specs:
         dates = sorted({k[1] for k in bucket if k[0] == spec})
-        series = {"dates": dates, "new_min": [], "refurb_min": [], "sold_med": [], "ask_min": []}
+        series = {
+            "dates": dates,
+            "new_min": [],
+            "refurb_min": [],
+            "sold_med": [],
+            "ask_min": [],
+        }
         for d in dates:
             ns = bucket.get((spec, d, "new"), [])
             rs = bucket.get((spec, d, "refurb"), [])
@@ -130,13 +242,18 @@ def _daily_series() -> dict[str, dict[str, list]]:
             series["refurb_min"].append(min(rs) if rs else None)
             series["sold_med"].append(int(median(ss)) if ss else None)
             series["ask_min"].append(min(aks) if aks else None)
-        vals = series["new_min"] + series["refurb_min"] + series["sold_med"] + series["ask_min"]
+        vals = (
+            series["new_min"]
+            + series["refurb_min"]
+            + series["sold_med"]
+            + series["ask_min"]
+        )
         if any(x is not None for x in vals):
             out[spec] = series
     return out
 
 
-def _buy_gauge(current: Optional[int], history: list[int]) -> dict[str, Any]:
+def _buy_gauge(current: Optional[int], history: List[int]) -> dict[str, Any]:
     if current is None or len(history) < 2:
         return {"label": "データ蓄積中", "pct": None, "current": current}
     lo, hi = min(history), max(history)
@@ -154,116 +271,73 @@ def _buy_gauge(current: Optional[int], history: list[int]) -> dict[str, Any]:
     return {"label": label, "pct": round(pct, 1), "current": current, "lo": lo, "hi": hi}
 
 
-def _insights() -> dict[str, Any]:
-    kakaku = db.query(
+def _kakaku_daily_mins(days: int = 90) -> List[tuple[str, int]]:
+    rows = db.query(
         """
-        SELECT price_jpy, fetched_at::date AS d, title_raw, spec_key, url
+        SELECT price_jpy, fetched_at::date AS d
         FROM mac_studio_prices
-        WHERE source='kakaku' AND price_jpy IS NOT NULL AND price_jpy >= %s
-          AND fetched_at > now() - interval '90 days'
-        ORDER BY fetched_at
+        WHERE source = 'kakaku'
+          AND price_jpy IS NOT NULL
+          AND price_jpy >= %s
+          AND fetched_at > now() - make_interval(days => %s)
+        ORDER BY d
         """,
-        (MIN_BODY_JPY,),
+        (MIN_BODY_JPY, days),
     )
     by_d: dict[str, list[int]] = defaultdict(list)
-    for r in kakaku:
+    for r in rows:
         by_d[str(r["d"])].append(r["price_jpy"])
-    daily_mins = [min(v) for _, v in sorted(by_d.items())]
-    current_min = daily_mins[-1] if daily_mins else None
-    gauge = _buy_gauge(current_min, daily_mins)
+    return [(d, min(v)) for d, v in sorted(by_d.items())]
 
-    # 中古成約中央値
-    sold = db.query(
-        """
-        SELECT price_jpy, title_raw, spec_key FROM mac_studio_prices
-        WHERE source='mercari' AND is_sold=true AND price_jpy IS NOT NULL
-          AND price_jpy >= %s
-          AND fetched_at > now() - interval '7 days'
-        """,
-        (MIN_BODY_JPY,),
-    )
-    sold_prices = [r["price_jpy"] for r in sold]
-    sold_med = int(median(sold_prices)) if sold_prices else None
-    spread = round(sold_med / current_min, 3) if sold_med and current_min else None
 
-    # 整備済 vs 定価
-    refurb = db.query(
-        """
-        SELECT DISTINCT ON (title_raw)
-          title_raw, spec_key, price_jpy, url, fetched_at
-        FROM mac_studio_prices
-        WHERE source='apple_refurb'
-          AND fetched_at > now() - interval '24 hours'
-          AND COALESCE(in_stock, true)=true
-        ORDER BY title_raw, fetched_at DESC
-        """
-    )
-    msrp_rows = db.query(
-        """
-        SELECT DISTINCT ON (spec_key)
-          spec_key, price_jpy FROM mac_studio_prices
-        WHERE source='apple_new' AND price_jpy IS NOT NULL
-          AND fetched_at > now() - interval '7 days'
-        ORDER BY spec_key, fetched_at DESC
-        """
-    )
-    msrp_by_chip: dict[str, int] = {}
-    for r in msrp_rows:
-        chip = (r["spec_key"] or "").split("/")[0]
-        if chip and chip not in msrp_by_chip:
-            msrp_by_chip[chip] = r["price_jpy"]
-        # より近いフルキーも保持
-        msrp_by_chip[r["spec_key"]] = r["price_jpy"]
+def _day_over_day(daily_mins: List[tuple[str, int]]) -> dict[str, Any]:
+    """今日の kakaku 最安 vs 昨日。昨日が無ければ badge なし。"""
+    today = datetime.now(JST).date().isoformat()
+    by_d = {d: m for d, m in daily_mins}
+    today_min = by_d.get(today)
+    if today_min is None and daily_mins:
+        # 当日バッチがまだ無い場合は最新日を今日扱い
+        today_min = daily_mins[-1][1]
+        today_key = daily_mins[-1][0]
+    else:
+        today_key = today if today_min is not None else None
 
-    refurb_cards = []
-    for r in refurb:
-        spec = _display_spec(r["title_raw"], r["spec_key"])
-        chip = spec.split("/")[0]
-        msrp = msrp_by_chip.get(spec) or msrp_by_chip.get(chip)
-        price = r["price_jpy"]
-        off = None
-        if msrp and price and msrp > 0:
-            off = round((1 - price / msrp) * 100)
-        # 狙い: Ultra + RAM96+
-        target = normalize.is_alert_target(spec) or (
-            chip in ("M3Ultra", "M4Ultra")
-            and (normalize.parse_ram_from_key(spec) or 0) >= 96
-        )
-        # RAM不明の Ultra も「要確認」としてマーク
-        watch = chip in ("M3Ultra", "M4Ultra")
-        refurb_cards.append(
-            {
-                "title": r["title_raw"],
-                "spec": spec,
-                "price": price,
-                "msrp": msrp,
-                "off_pct": off,
-                "url": r.get("url"),
-                "target": target,
-                "watch": watch,
-            }
-        )
+    yday = None
+    if today_key and today_key in by_d:
+        keys = [d for d, _ in daily_mins]
+        if today_key in keys:
+            idx = keys.index(today_key)
+            if idx > 0:
+                yday = by_d[keys[idx - 1]]
+    elif len(daily_mins) >= 2:
+        today_min = daily_mins[-1][1]
+        yday = daily_mins[-2][1]
 
-    # スペック別の最安スナップショット
-    inv = _current_inventory()
-    by_spec: dict[str, dict] = {}
-    for r in inv:
-        spec = r["spec_key"]
-        if spec == "UNKNOWN" or r["price_jpy"] is None:
-            continue
-        cur = by_spec.get(spec)
-        if cur is None or r["price_jpy"] < cur["price"]:
-            by_spec[spec] = {
-                "spec": spec,
-                "price": r["price_jpy"],
-                "source": r["source"],
-                "url": r.get("url"),
-                "condition": r.get("condition"),
-            }
-    cheapest = sorted(by_spec.values(), key=lambda x: x["price"])[:8]
+    if today_min is None or yday is None:
+        return {"today": today_min, "yesterday": yday, "delta": None, "badge": None}
 
-    # 取得ヘルス
-    health = db.query(
+    delta = today_min - yday
+    if delta > 0:
+        badge = f"▲ ¥{delta:,}"
+        direction = "up"
+    elif delta < 0:
+        badge = f"▼ ¥{abs(delta):,}"
+        direction = "down"
+    else:
+        badge = "→ ±0"
+        direction = "flat"
+    return {
+        "today": today_min,
+        "yesterday": yday,
+        "delta": delta,
+        "badge": badge,
+        "direction": direction,
+    }
+
+
+def _health() -> List[dict[str, Any]]:
+    """ソースごと最新ログ + 最終成功時刻。"""
+    latest = db.query(
         """
         SELECT DISTINCT ON (source)
           source, status, items_count, error_msg, fetched_at
@@ -271,16 +345,172 @@ def _insights() -> dict[str, Any]:
         ORDER BY source, fetched_at DESC
         """
     )
+    last_ok = db.query(
+        """
+        SELECT DISTINCT ON (source)
+          source, fetched_at
+        FROM mac_studio_fetch_log
+        WHERE status = 'ok'
+        ORDER BY source, fetched_at DESC
+        """
+    )
+    ok_map = {r["source"]: r["fetched_at"] for r in last_ok}
+    out = []
+    for h in latest:
+        row = dict(h)
+        row["last_ok_at"] = ok_map.get(h["source"])
+        out.append(row)
+    return out
+
+
+def _per_spec_spread(inv: List[dict], sold: List[dict]) -> List[dict[str, Any]]:
+    """出品最安 vs 成約中央値（7日相当の sold 全体から）。"""
+    ask_by: dict[str, int] = {}
+    for r in inv:
+        if r.get("source") != "mercari":
+            continue
+        spec = r.get("spec_key") or "UNKNOWN"
+        if spec == "UNKNOWN" or r.get("price_jpy") is None:
+            continue
+        cur = ask_by.get(spec)
+        if cur is None or r["price_jpy"] < cur:
+            ask_by[spec] = r["price_jpy"]
+
+    now = datetime.now(JST)
+    cutoff_7d = now - timedelta(days=7)
+    sold_by: dict[str, list[int]] = defaultdict(list)
+    for r in sold:
+        spec = r.get("spec_key") or "UNKNOWN"
+        if spec == "UNKNOWN" or r.get("price_jpy") is None:
+            continue
+        fa = r.get("fetched_at")
+        if fa is not None:
+            if getattr(fa, "tzinfo", None) is None:
+                from datetime import timezone
+
+                fa = fa.replace(tzinfo=timezone.utc)
+            if fa.astimezone(JST) < cutoff_7d:
+                continue
+        sold_by[spec].append(r["price_jpy"])
+
+    rows = []
+    for spec in sorted(set(ask_by) | set(sold_by)):
+        ask = ask_by.get(spec)
+        med = int(median(sold_by[spec])) if sold_by.get(spec) else None
+        pct = None
+        label = "—"
+        if ask is not None and med is not None and med > 0:
+            pct = round((ask / med - 1) * 100)
+            sign = "+" if pct >= 0 else ""
+            label = f"{sign}{pct}% vs 成約"
+        rows.append(
+            {
+                "spec": spec,
+                "ask": ask,
+                "sold_med": med,
+                "pct": pct,
+                "label": label,
+            }
+        )
+    rows.sort(key=lambda x: (x["pct"] is None, -(x["pct"] or 0)))
+    return rows
+
+
+def _insights(inv: List[dict], sold: List[dict]) -> dict[str, Any]:
+    daily = _kakaku_daily_mins(90)
+    daily_vals = [m for _, m in daily]
+    current_min = daily_vals[-1] if daily_vals else None
+    gauge = _buy_gauge(current_min, daily_vals)
+    dod = _day_over_day(daily)
+
+    # 中古成約中央値（7日） / 新品最安
+    sold_7 = []
+    cutoff = datetime.now(JST) - timedelta(days=7)
+    for r in sold:
+        if r.get("price_jpy") is None:
+            continue
+        fa = r.get("fetched_at")
+        if fa is not None:
+            if getattr(fa, "tzinfo", None) is None:
+                from datetime import timezone
+
+                fa = fa.replace(tzinfo=timezone.utc)
+            if fa.astimezone(JST) < cutoff:
+                continue
+        if r["price_jpy"] >= MIN_BODY_JPY:
+            sold_7.append(r["price_jpy"])
+    sold_med = int(median(sold_7)) if sold_7 else None
+    spread = round(sold_med / current_min, 3) if sold_med and current_min else None
+
+    msrp_by = _msrp_map()
+
+    # 整備済ハイライト
+    refurb = db.query(
+        """
+        SELECT DISTINCT ON (COALESCE(url, title_raw))
+          title_raw, spec_key, price_jpy, url, fetched_at
+        FROM mac_studio_prices
+        WHERE source = 'apple_refurb'
+          AND fetched_at > now() - interval '24 hours'
+          AND COALESCE(in_stock, true) = true
+        ORDER BY COALESCE(url, title_raw), fetched_at DESC
+        """
+    )
+    refurb_cards = []
+    for r in refurb:
+        spec = r.get("spec_key") or "UNKNOWN"
+        price = r.get("price_jpy")
+        msrp = _msrp_exact(spec, msrp_by)
+        disc = _discount_label(price, msrp)
+        ultra = normalize.is_ultra(spec)
+        refurb_cards.append(
+            {
+                "title": r.get("title_raw") or "",
+                "spec": spec,
+                "human": normalize.format_spec_human(spec),
+                "ram": normalize.format_ram(spec),
+                "price": price,
+                "msrp": msrp,
+                "discount_label": disc,
+                "url": r.get("url"),
+                "ultra": ultra,
+                "target": normalize.is_alert_target(spec),
+            }
+        )
+    refurb_cards.sort(key=lambda c: (not c["ultra"], c["price"] is None, c["price"] or 10**12))
+
+    # スペック別最安（UNKNOWN除外）
+    by_spec: dict[str, dict] = {}
+    for r in inv:
+        spec = r.get("spec_key") or "UNKNOWN"
+        if spec == "UNKNOWN" or r.get("price_jpy") is None:
+            continue
+        cur = by_spec.get(spec)
+        if cur is None or r["price_jpy"] < cur["price"]:
+            by_spec[spec] = {
+                "spec": spec,
+                "human": normalize.format_spec_human(spec),
+                "ram": normalize.format_ram(spec),
+                "price": r["price_jpy"],
+                "source": r["source"],
+                "url": r.get("url"),
+                "condition": r.get("condition"),
+                "ultra": normalize.is_ultra(spec),
+            }
+    cheapest = sorted(by_spec.values(), key=lambda x: x["price"])[:12]
 
     return {
         "gauge": gauge,
         "spread": spread,
         "sold_med": sold_med,
+        "sold_n": len(sold_7),
         "new_min": current_min,
+        "dod": dod,
         "refurb_cards": refurb_cards,
         "cheapest": cheapest,
-        "health": health,
-        "sold_n": len(sold_prices),
+        "health": _health(),
+        "spec_spread": _per_spec_spread(inv, sold),
+        "next_update": _next_update_label(),
     }
 
 
@@ -288,16 +518,17 @@ def generate(out_path: Optional[Path] = None) -> Path:
     out_path = out_path or OUT_FILE
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    db.ensure_schema()
     inv = _current_inventory()
+    sold = _sold_listings(30)
     series = _daily_series()
-    info = _insights()
+    info = _insights(inv, sold)
     now = datetime.now(JST).strftime("%Y-%m-%d %H:%M")
 
-    page = _render_html(inv, series, info, now)
+    page = _render_html(inv, sold, series, info, now)
     out_path.write_text(page, encoding="utf-8")
     print(f"[dashboard] wrote {out_path}")
 
-    # GitHub Pages 用にも同じ内容を書く（明示パス指定時はスキップ）
     if out_path.resolve() != DOCS_FILE.resolve():
         DOCS_FILE.parent.mkdir(parents=True, exist_ok=True)
         DOCS_FILE.write_text(page, encoding="utf-8")
@@ -305,67 +536,153 @@ def generate(out_path: Optional[Path] = None) -> Path:
     return out_path
 
 
-def _render_html(inv, series, info, now: str) -> str:
-    # --- inventory rows ---
-    inv_rows = []
-    for r in inv:
+def _cond_grade(r: dict) -> str:
+    grade = (r.get("item_grade") or "").strip()
+    cond = r.get("condition") or ""
+    cond_h = COND_LABEL.get(cond, cond)
+    if grade and cond_h:
+        return f"{cond_h} / {grade}"
+    return grade or cond_h or "—"
+
+
+def _ultra_badge(spec: str) -> str:
+    if normalize.is_ultra(spec):
+        return '<span class="tag tag-ultra">Ultra</span>'
+    return ""
+
+
+def _render_listing_rows(
+    rows: List[dict],
+    *,
+    with_date: bool = False,
+    table_id: str = "inv",
+) -> str:
+    parts = []
+    now = datetime.now(JST)
+    for r in rows:
         url = r.get("url") or ""
-        link = f'<a class="btn" href="{_esc(url)}" target="_blank" rel="noopener">見る</a>' if url else ""
-        src = SOURCE_LABEL.get(r["source"], r["source"])
-        cond = COND_LABEL.get(r.get("condition") or "", r.get("condition") or "")
-        spec = r["spec_key"]
-        badge = ""
-        chip = spec.split("/")[0] if spec != "UNKNOWN" else ""
-        if chip in ("M3Ultra", "M4Ultra"):
-            ram = normalize.parse_ram_from_key(spec)
-            if ram and ram >= 96:
-                badge = '<span class="tag tag-hot">狙い</span>'
-            else:
-                badge = '<span class="tag tag-watch">Ultra</span>'
-        inv_rows.append(
-            "<tr>"
-            f"<td><span class='src src-{_esc(r['source'])}'>{_esc(src)}</span></td>"
-            f"<td><code>{_esc(spec)}</code> {badge}</td>"
-            f"<td class='price'>{_esc(_yen(r.get('price_jpy')))}</td>"
-            f"<td>{_esc(cond)}</td>"
-            f"<td class='title'>{_esc((r.get('title_raw') or '')[:90])}</td>"
+        link = (
+            f'<a class="btn" href="{_esc(url)}" target="_blank" rel="noopener">見る</a>'
+            if url
+            else ""
+        )
+        src = r.get("source") or ""
+        src_label = SOURCE_LABEL.get(src, src)
+        spec = r.get("spec_key") or "UNKNOWN"
+        human = normalize.format_spec_human(spec)
+        ram = normalize.format_ram(spec)
+        ram_gb = normalize.parse_ram_from_key(spec)
+        ram_sort = ram_gb if ram_gb is not None else -1
+        price = r.get("price_jpy")
+        price_sort = price if price is not None else 10**12
+        badge = _ultra_badge(spec)
+        ultra_flag = "1" if normalize.is_ultra(spec) else "0"
+        ram_unknown = "1" if ram_gb is None else "0"
+        date_cell = ""
+        age_days = 0
+        if with_date:
+            fa = r.get("fetched_at")
+            date_cell = f"<td data-sort=\"{_esc(_fmt_ts(fa))}\">{_esc(_fmt_ts(fa))}</td>"
+            if fa is not None:
+                if getattr(fa, "tzinfo", None) is None:
+                    from datetime import timezone
+
+                    fa = fa.replace(tzinfo=timezone.utc)
+                age_days = max(0, (now - fa.astimezone(JST)).days)
+
+        parts.append(
+            "<tr"
+            f' data-source="{_esc(src)}"'
+            f' data-ultra="{ultra_flag}"'
+            f' data-ram="{ram_sort}"'
+            f' data-ram-unknown="{ram_unknown}"'
+            f' data-days="{age_days}"'
+            f' data-price="{price_sort}"'
+            f' data-spec="{_esc(spec)}"'
+            ">"
+            f"<td data-sort=\"{_esc(src)}\"><span class='src src-{_esc(src)}'>{_esc(src_label)}</span></td>"
+            f"<td data-sort=\"{_esc(spec)}\"><span class='spec-h'>{_esc(human)}</span> {badge}"
+            f"<div class='spec-key'><code>{_esc(spec)}</code></div></td>"
+            f"<td data-sort=\"{ram_sort}\" class='ram'>{_esc(ram)}</td>"
+            f"<td data-sort=\"{price_sort}\" class='price'>{_esc(_yen(price))}</td>"
+            f"<td>{_esc(_cond_grade(r))}</td>"
+            f"{date_cell}"
+            f"<td class='title'>{_esc((r.get('title_raw') or '')[:100])}</td>"
             f"<td>{link}</td>"
             "</tr>"
         )
+    if not parts:
+        cols = 8 if with_date else 7
+        return f'<tr class="empty"><td colspan="{cols}">データなし</td></tr>'
+    return "".join(parts)
 
-    # refurb highlight
+
+def _render_html(
+    inv: List[dict],
+    sold: List[dict],
+    series: dict,
+    info: dict,
+    now: str,
+) -> str:
+    inv_rows = _render_listing_rows(inv, with_date=False, table_id="inv")
+    sold_rows = _render_listing_rows(sold, with_date=True, table_id="sold")
+
+    # refurb cards
     refurb_html = []
     for c in info["refurb_cards"]:
-        cls = "refurb-card hot" if c["target"] else ("refurb-card watch" if c["watch"] else "refurb-card")
-        off = f"定価比 −{c['off_pct']}%" if c["off_pct"] is not None else "定価比 —"
+        cls = "refurb-card"
+        if c.get("target") or c.get("ultra"):
+            cls += " ultra"
         url = c.get("url") or "#"
+        kicker = "Ultra在庫" if c.get("ultra") else "整備済品"
         refurb_html.append(
             f'<a class="{cls}" href="{_esc(url)}" target="_blank" rel="noopener">'
-            f'<div class="refurb-kicker">{"狙いスペック" if c["target"] else ("Ultra在庫" if c["watch"] else "整備済品")}</div>'
+            f'<div class="refurb-kicker">{_esc(kicker)}'
+            f'{_ultra_badge(c["spec"])}</div>'
             f'<div class="refurb-price">{_esc(_yen(c["price"]))}</div>'
-            f'<div class="refurb-meta">{_esc(off)} · {_esc(c["spec"])}</div>'
-            f'<div class="refurb-title">{_esc(c["title"][:100])}</div>'
+            f'<div class="refurb-meta">{_esc(c["discount_label"])}'
+            f' · {_esc(c["ram"])}</div>'
+            f'<div class="refurb-spec">{_esc(c["human"])}</div>'
+            f'<div class="refurb-title">{_esc((c["title"] or "")[:100])}</div>'
             f"</a>"
         )
     if not refurb_html:
         refurb_html.append('<p class="muted">いま整備済品の在庫はありません。</p>')
 
-    # cheapest chips
+    # cheapest
     cheap_rows = []
     for c in info["cheapest"]:
         url = c.get("url") or ""
         link = (
-            f'<a href="{_esc(url)}" target="_blank" rel="noopener">見る</a>'
+            f'<a class="btn" href="{_esc(url)}" target="_blank" rel="noopener">見る</a>'
             if url
             else ""
         )
         cheap_rows.append(
             "<tr>"
-            f"<td><code>{_esc(c['spec'])}</code></td>"
+            f"<td><span class='spec-h'>{_esc(c['human'])}</span> {_ultra_badge(c['spec'])}"
+            f"<div class='spec-key'><code>{_esc(c['spec'])}</code></div></td>"
+            f"<td class='ram'>{_esc(c['ram'])}</td>"
             f"<td class='price'>{_esc(_yen(c['price']))}</td>"
             f"<td>{_esc(SOURCE_LABEL.get(c['source'], c['source']))}</td>"
             f"<td>{_esc(COND_LABEL.get(c.get('condition') or '', c.get('condition') or ''))}</td>"
             f"<td>{link}</td>"
+            "</tr>"
+        )
+
+    # per-spec spread
+    spread_rows = []
+    for s in info["spec_spread"]:
+        cls = ""
+        if s.get("pct") is not None:
+            cls = "pos" if s["pct"] > 0 else ("neg" if s["pct"] < 0 else "")
+        spread_rows.append(
+            "<tr>"
+            f"<td><span class='spec-h'>{_esc(normalize.format_spec_human(s['spec']))}</span>"
+            f" {_ultra_badge(s['spec'])}</td>"
+            f"<td class='price'>{_esc(_yen(s['ask']))}</td>"
+            f"<td class='price'>{_esc(_yen(s['sold_med']))}</td>"
+            f"<td class='spread {cls}'>{_esc(s['label'])}</td>"
             "</tr>"
         )
 
@@ -377,9 +694,18 @@ def _render_html(inv, series, info, now: str) -> str:
         cls = {"ok": "ok", "fail": "fail", "skip": "skip"}.get(st, "")
         label = SOURCE_LABEL.get(h["source"], h["source"])
         n = h["items_count"] if h["items_count"] is not None else "—"
-        health_bits.append(
-            f'<span class="health {cls}">{mark} {_esc(label)} ({_esc(st)}/{_esc(n)})</span>'
-        )
+        last_ok = h.get("last_ok_at")
+        ok_txt = f"最終成功: {_fmt_ts(last_ok)}" if last_ok else "最終成功: —"
+        if st == "ok":
+            health_bits.append(
+                f'<span class="health {cls}">{mark} {_esc(label)}'
+                f" ({_esc(st)}/{_esc(n)}) — {_esc(_fmt_ts(h.get('fetched_at')))}</span>"
+            )
+        else:
+            health_bits.append(
+                f'<span class="health {cls}">{mark} {_esc(label)}'
+                f" {_esc(st)} — {_esc(ok_txt)}</span>"
+            )
 
     gauge = info["gauge"]
     gauge_pct = gauge.get("pct")
@@ -398,25 +724,45 @@ def _render_html(inv, series, info, now: str) -> str:
     spread = info["spread"]
     spread_txt = f"{spread:.0%}" if spread is not None else "—"
     spread_note = (
-        "中古のほうが安い傾向" if spread is not None and spread < 1
-        else ("ほぼ同水準" if spread is not None and spread < 1.05
-              else ("中古が高め" if spread is not None else "データ待ち"))
+        "中古のほうが安い傾向"
+        if spread is not None and spread < 1
+        else (
+            "ほぼ同水準"
+            if spread is not None and spread < 1.05
+            else ("中古が高め" if spread is not None else "データ待ち")
+        )
     )
 
+    dod = info.get("dod") or {}
+    dod_badge = ""
+    if dod.get("badge"):
+        dcls = {"up": "dod-up", "down": "dod-down", "flat": "dod-flat"}.get(
+            dod.get("direction") or "", ""
+        )
+        dod_badge = f'<span class="dod-badge {dcls}">{_esc(dod["badge"])}</span>'
+
+    # デフォルト: データのある最初の Ultra キー
     default_spec = ""
-    # 優先表示: M3Ultra / M4Max
-    for prefer in ("M3Ultra", "M4Max", "M4Ultra", "M2Ultra", "M1"):
-        for k in series:
+    ultra_keys = [k for k in series if normalize.is_ultra(k)]
+    prefer_order = ("M4Ultra", "M3Ultra", "M2Ultra", "M1Ultra")
+    for prefer in prefer_order:
+        for k in ultra_keys:
             if k.startswith(prefer):
                 default_spec = k
                 break
         if default_spec:
             break
+    if not default_spec and ultra_keys:
+        default_spec = sorted(ultra_keys)[0]
     if not default_spec and series:
-        default_spec = next(iter(series))
+        default_spec = sorted(series.keys())[0]
 
     plot_payload = json.dumps(series, ensure_ascii=False)
     default_json = json.dumps(default_spec, ensure_ascii=False)
+    human_labels = {
+        k: normalize.format_spec_human(k) for k in series
+    }
+    human_json = json.dumps(human_labels, ensure_ascii=False)
 
     page = f"""<!DOCTYPE html>
 <html lang="ja">
@@ -434,6 +780,7 @@ def _render_html(inv, series, info, now: str) -> str:
     --line: rgba(232,240,234,0.12);
     --accent: #3dd68c;
     --accent2: #7eb8ff;
+    --teal: #2ec4b6;
     --warn: #ffb454;
     --hot: #ff6b6b;
     --panel: rgba(21, 32, 27, 0.72);
@@ -445,8 +792,8 @@ def _render_html(inv, series, info, now: str) -> str:
     font-family: "Avenir Next", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
     color: var(--ink);
     background:
-      radial-gradient(900px 500px at 85% -10%, rgba(61,214,140,0.18), transparent 55%),
-      radial-gradient(700px 480px at -5% 20%, rgba(126,184,255,0.12), transparent 50%),
+      radial-gradient(900px 500px at 85% -10%, rgba(46,196,182,0.16), transparent 55%),
+      radial-gradient(700px 480px at -5% 20%, rgba(61,214,140,0.12), transparent 50%),
       linear-gradient(165deg, var(--bg0), var(--bg1) 45%, #101816);
     min-height: 100vh;
   }}
@@ -455,7 +802,7 @@ def _render_html(inv, series, info, now: str) -> str:
 
   .hero {{
     position: relative;
-    padding: 3.5rem 1.5rem 2.5rem;
+    padding: 3.2rem 1.5rem 2.2rem;
     overflow: hidden;
     border-bottom: 1px solid var(--line);
   }}
@@ -463,38 +810,31 @@ def _render_html(inv, series, info, now: str) -> str:
     content: "";
     position: absolute; inset: 0;
     background:
-      linear-gradient(90deg, transparent 0%, rgba(61,214,140,0.04) 50%, transparent 100%),
+      linear-gradient(90deg, transparent 0%, rgba(46,196,182,0.05) 50%, transparent 100%),
       repeating-linear-gradient(
-        -12deg,
-        transparent,
-        transparent 18px,
-        rgba(232,240,234,0.025) 18px,
-        rgba(232,240,234,0.025) 19px
+        -12deg, transparent, transparent 18px,
+        rgba(232,240,234,0.025) 18px, rgba(232,240,234,0.025) 19px
       );
     pointer-events: none;
   }}
-  .hero-inner {{
-    position: relative;
-    max-width: 1120px;
-    margin: 0 auto;
-  }}
+  .hero-inner {{ position: relative; max-width: 1120px; margin: 0 auto; }}
   .brand {{
-    font-size: clamp(2.4rem, 5vw, 3.6rem);
+    font-size: clamp(2.3rem, 5vw, 3.5rem);
     font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.05;
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.7rem;
   }}
-  .brand span {{ color: var(--accent); }}
+  .brand span {{ color: var(--teal); }}
   .lede {{
-    max-width: 34rem;
-    font-size: 1.05rem;
+    max-width: 36rem;
+    font-size: 1.02rem;
     color: var(--muted);
     line-height: 1.55;
-    margin: 0 0 1.5rem;
+    margin: 0 0 1.35rem;
   }}
   .hero-meta {{
-    display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem;
     font-size: 0.9rem; color: var(--muted);
   }}
   .hero-meta strong {{ color: var(--ink); font-weight: 600; }}
@@ -504,40 +844,56 @@ def _render_html(inv, series, info, now: str) -> str:
     margin: 0 auto;
     padding: 1.75rem 1.25rem 4rem;
   }}
-  .grid-3 {{
+  .grid-stats {{
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1rem;
-    margin-bottom: 1.25rem;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.9rem;
+    margin-bottom: 1.2rem;
   }}
-  @media (max-width: 840px) {{
-    .grid-3 {{ grid-template-columns: 1fr; }}
+  @media (max-width: 900px) {{
+    .grid-stats {{ grid-template-columns: 1fr 1fr; }}
+  }}
+  @media (max-width: 520px) {{
+    .grid-stats {{ grid-template-columns: 1fr; }}
   }}
   .stat {{
     border: 1px solid var(--line);
     background: var(--panel);
     backdrop-filter: blur(8px);
     border-radius: 14px;
-    padding: 1.1rem 1.2rem;
+    padding: 1.05rem 1.15rem;
   }}
   .stat h2 {{
-    margin: 0 0 0.45rem;
-    font-size: 0.78rem;
+    margin: 0 0 0.4rem;
+    font-size: 0.72rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--muted);
     font-weight: 600;
   }}
   .stat .big {{
-    font-size: 1.85rem;
+    font-size: 1.7rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--accent);
-    margin: 0 0 0.35rem;
+    margin: 0 0 0.3rem;
   }}
   .stat .big.warn {{ color: var(--warn); }}
   .stat .big.hot {{ color: var(--hot); }}
-  .muted {{ color: var(--muted); font-size: 0.88rem; line-height: 1.45; margin: 0.35rem 0 0; }}
+  .muted {{ color: var(--muted); font-size: 0.88rem; line-height: 1.45; margin: 0.3rem 0 0; }}
+
+  .dod-badge {{
+    display: inline-block;
+    margin-top: 0.35rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.28rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }}
+  .dod-up {{ color: var(--hot); background: rgba(255,107,107,0.12); }}
+  .dod-down {{ color: var(--accent); background: rgba(61,214,140,0.12); }}
+  .dod-flat {{ color: var(--muted); }}
 
   .gauge-track {{
     position: relative;
@@ -564,32 +920,33 @@ def _render_html(inv, series, info, now: str) -> str:
     background: var(--panel);
     backdrop-filter: blur(8px);
     border-radius: 16px;
-    padding: 1.25rem 1.35rem 1.4rem;
-    margin-bottom: 1.15rem;
+    padding: 1.2rem 1.3rem 1.35rem;
+    margin-bottom: 1.1rem;
   }}
   section.block > h2 {{
-    margin: 0 0 0.9rem;
-    font-size: 1.15rem;
+    margin: 0 0 0.85rem;
+    font-size: 1.12rem;
     font-weight: 600;
     letter-spacing: -0.01em;
   }}
   .toolbar {{
-    display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
-    margin-bottom: 0.75rem;
+    display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center;
+    margin-bottom: 0.7rem;
   }}
-  select {{
+  select, .sort-select {{
     font: inherit;
     color: var(--ink);
     background: #0f1915;
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 0.45rem 0.7rem;
+    padding: 0.5rem 0.75rem;
+    min-height: 44px;
   }}
   #chart {{ height: 420px; }}
 
   .refurb-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 0.85rem;
   }}
   .refurb-card {{
@@ -603,65 +960,118 @@ def _render_html(inv, series, info, now: str) -> str:
     transition: border-color .15s, transform .15s;
   }}
   .refurb-card:hover {{
-    border-color: var(--accent2);
+    border-color: var(--teal);
     text-decoration: none;
     transform: translateY(-1px);
   }}
-  .refurb-card.hot {{ border-color: rgba(255,107,107,0.55); }}
-  .refurb-card.watch {{ border-color: rgba(255,180,84,0.45); }}
+  .refurb-card.ultra {{ border-color: rgba(255,180,84,0.5); }}
   .refurb-kicker {{
-    font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase;
+    font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.35rem;
   }}
-  .refurb-card.hot .refurb-kicker {{ color: var(--hot); }}
-  .refurb-card.watch .refurb-kicker {{ color: var(--warn); }}
-  .refurb-price {{ font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; }}
-  .refurb-meta {{ font-size: 0.85rem; color: var(--muted); margin: 0.2rem 0 0.55rem; }}
-  .refurb-title {{ font-size: 0.88rem; line-height: 1.4; color: var(--ink); opacity: 0.9; }}
+  .refurb-card.ultra .refurb-kicker {{ color: var(--warn); }}
+  .refurb-price {{ font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }}
+  .refurb-meta {{ font-size: 0.85rem; color: var(--muted); margin: 0.2rem 0 0.4rem; }}
+  .refurb-spec {{ font-size: 0.9rem; margin-bottom: 0.35rem; }}
+  .refurb-title {{ font-size: 0.85rem; line-height: 1.4; opacity: 0.88; }}
+
+  .tabs {{
+    display: flex; flex-wrap: wrap; gap: 0.45rem;
+    margin-bottom: 0.85rem;
+  }}
+  .tab {{
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.55rem 1rem;
+    min-height: 44px;
+    cursor: pointer;
+  }}
+  .tab.on {{
+    color: var(--ink);
+    border-color: var(--teal);
+    background: rgba(46,196,182,0.12);
+  }}
+  .tab-panel {{ display: none; }}
+  .tab-panel.on {{ display: block; }}
+
+  .filters {{
+    display: flex; flex-wrap: wrap; gap: 0.45rem;
+    margin-bottom: 0.7rem;
+  }}
+  .chip {{
+    font: inherit;
+    font-size: 0.82rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.4rem 0.85rem;
+    min-height: 40px;
+    cursor: pointer;
+  }}
+  .chip.on, .chip:hover {{
+    color: var(--ink);
+    border-color: var(--accent);
+  }}
 
   table {{
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
   }}
   th, td {{
     text-align: left;
-    padding: 0.55rem 0.45rem;
+    padding: 0.6rem 0.5rem;
     border-bottom: 1px solid var(--line);
     vertical-align: top;
   }}
   th {{
     color: var(--muted);
     font-weight: 600;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     letter-spacing: 0.04em;
+    white-space: nowrap;
   }}
+  th.sortable {{ cursor: pointer; user-select: none; }}
+  th.sortable:hover {{ color: var(--ink); }}
   td.price {{
     font-family: "Avenir Next Condensed", "Menlo", "Hiragino Sans", monospace;
     font-weight: 600;
     white-space: nowrap;
   }}
-  td.title {{ color: rgba(232,240,234,0.88); }}
+  td.ram {{ white-space: nowrap; font-weight: 600; color: var(--teal); }}
+  td.title {{ color: rgba(232,240,234,0.88); min-width: 10rem; }}
+  .spec-h {{ font-weight: 500; }}
+  .spec-key {{ margin-top: 0.2rem; }}
   code {{
     font-family: "Menlo", "Hiragino Sans", monospace;
-    font-size: 0.78rem;
-    background: rgba(61,214,140,0.08);
-    padding: 0.12rem 0.35rem;
-    border-radius: 6px;
+    font-size: 0.7rem;
+    background: rgba(46,196,182,0.08);
+    padding: 0.1rem 0.3rem;
+    border-radius: 5px;
+    color: var(--muted);
   }}
   .btn {{
-    display: inline-block;
-    padding: 0.25rem 0.6rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    min-width: 48px;
+    padding: 0.35rem 0.7rem;
     border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--ink);
-    font-size: 0.78rem;
+    font-size: 0.8rem;
   }}
   .btn:hover {{ border-color: var(--accent); color: var(--accent); text-decoration: none; }}
   .src {{
     display: inline-block;
     font-size: 0.75rem;
-    padding: 0.15rem 0.45rem;
+    padding: 0.2rem 0.45rem;
     border-radius: 6px;
     background: rgba(232,240,234,0.06);
   }}
@@ -671,39 +1081,29 @@ def _render_html(inv, series, info, now: str) -> str:
   .tag {{
     display: inline-block;
     font-size: 0.68rem;
-    padding: 0.1rem 0.4rem;
+    padding: 0.12rem 0.42rem;
     border-radius: 999px;
     margin-left: 0.25rem;
     vertical-align: middle;
   }}
-  .tag-hot {{ background: rgba(255,107,107,0.18); color: var(--hot); }}
-  .tag-watch {{ background: rgba(255,180,84,0.15); color: var(--warn); }}
+  .tag-ultra {{ background: rgba(255,180,84,0.18); color: var(--warn); }}
+
+  .spread.pos {{ color: var(--hot); font-weight: 600; }}
+  .spread.neg {{ color: var(--accent); font-weight: 600; }}
 
   .health-row {{
-    display: flex; flex-wrap: wrap; gap: 0.65rem 1rem;
-    font-size: 0.85rem;
+    display: flex; flex-direction: column; gap: 0.45rem;
+    font-size: 0.88rem;
   }}
   .health.ok {{ color: var(--accent); }}
   .health.fail {{ color: var(--hot); }}
   .health.skip {{ color: var(--warn); }}
 
-  .filters {{
-    display: flex; flex-wrap: wrap; gap: 0.5rem;
-    margin-bottom: 0.75rem;
-  }}
-  .chip {{
-    font: inherit;
-    font-size: 0.82rem;
-    color: var(--muted);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 0.3rem 0.75rem;
-    cursor: pointer;
-  }}
-  .chip.on, .chip:hover {{
-    color: var(--ink);
-    border-color: var(--accent);
+  .table-wrap {{
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -0.25rem;
+    padding: 0 0.25rem;
   }}
   footer {{
     max-width: 1120px;
@@ -712,7 +1112,6 @@ def _render_html(inv, series, info, now: str) -> str:
     color: var(--muted);
     font-size: 0.8rem;
   }}
-  .table-wrap {{ overflow-x: auto; }}
 </style>
 </head>
 <body>
@@ -721,30 +1120,36 @@ def _render_html(inv, series, info, now: str) -> str:
       <h1 class="brand">Mac Studio <span>Watch</span></h1>
       <p class="lede">国内の在庫と相場を、毎日自動で集めた読み取り専用の価格ボード。買う操作は一切しません。</p>
       <div class="hero-meta">
-        <div>更新 <strong>{_esc(now)} JST</strong></div>
-        <div>在庫表示 <strong>{len(inv)} 件</strong></div>
-        <div>スペック系列 <strong>{len(series)}</strong></div>
+        <div>最終更新 <strong>{_esc(now)} JST</strong></div>
+        <div>{_esc(info.get("next_update") or "")}</div>
+        <div>出品中 <strong>{len(inv)} 件</strong></div>
+        <div>成約(30日) <strong>{len(sold)} 件</strong></div>
       </div>
     </div>
   </header>
 
   <main>
-    <div class="grid-3">
+    <div class="grid-stats">
       <div class="stat">
         <h2>買い時ゲージ（新品最安）</h2>
         <div class="big">{_esc(gauge.get("label") or "—")}</div>
         {gauge_bar}
-        <p class="muted">いまの新品最安目安 {_esc(_yen(info.get("new_min")))}</p>
+        <p class="muted">いまの新品最安 {_esc(_yen(info.get("new_min")))}</p>
       </div>
       <div class="stat">
         <h2>中古 ÷ 新品</h2>
         <div class="big {"warn" if spread is not None and spread >= 1 else ""}">{_esc(spread_txt)}</div>
-        <p class="muted">{_esc(spread_note)}。メルカリ成約中央値（7日・{info["sold_n"]}件） {_esc(_yen(info.get("sold_med")))}</p>
+        <p class="muted">{_esc(spread_note)}。成約中央値7日（{info["sold_n"]}件） {_esc(_yen(info.get("sold_med")))}</p>
       </div>
       <div class="stat">
-        <h2>整備済品</h2>
-        <div class="big {"hot" if any(c.get("target") for c in info["refurb_cards"]) else ""}">{len(info["refurb_cards"])} 件</div>
-        <p class="muted">狙い: RAM 96GB以上の M3/M4 Ultra。出たらDiscordにも通知します。</p>
+        <h2>整備済件数</h2>
+        <div class="big {"hot" if any(c.get("ultra") for c in info["refurb_cards"]) else ""}">{len(info["refurb_cards"])} 件</div>
+        <p class="muted">Ultra が出たら Discord に通知します（RAM問わず）。</p>
+      </div>
+      <div class="stat">
+        <h2>前日比（価格.com最安）</h2>
+        <div class="big">{_esc(_yen(dod.get("today")))}</div>
+        {dod_badge if dod_badge else '<p class="muted">前日データなし</p>'}
       </div>
     </div>
 
@@ -761,7 +1166,7 @@ def _render_html(inv, series, info, now: str) -> str:
         <label>スペック
           <select id="specSelect"></select>
         </label>
-        <span class="muted">線: 新品最安 / 整備済 / メルカリ成約中央値 / メルカリ出品最安</span>
+        <span class="muted">線: 新品最安 / 整備済 / 成約中央値 / 出品最安（空系列は非表示）</span>
       </div>
       <div id="chart"></div>
     </section>
@@ -770,30 +1175,103 @@ def _render_html(inv, series, info, now: str) -> str:
       <h2>スペック別・いま一番安い在庫</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>スペック</th><th>価格</th><th>ソース</th><th>状態</th><th></th></tr></thead>
+          <thead><tr><th>スペック</th><th>メモリ</th><th>価格</th><th>ソース</th><th>状態</th><th></th></tr></thead>
           <tbody>
-            {''.join(cheap_rows) if cheap_rows else '<tr><td colspan="5">まだ十分な在庫データがありません</td></tr>'}
+            {''.join(cheap_rows) if cheap_rows else '<tr><td colspan="6">まだ十分な在庫データがありません</td></tr>'}
           </tbody>
         </table>
       </div>
     </section>
 
     <section class="block">
-      <h2>国内在庫一覧</h2>
-      <div class="filters" id="filters">
-        <button type="button" class="chip on" data-filter="all">すべて</button>
-        <button type="button" class="chip" data-filter="apple_refurb">整備済</button>
-        <button type="button" class="chip" data-filter="kakaku">価格.com</button>
-        <button type="button" class="chip" data-filter="mercari">メルカリ</button>
-        <button type="button" class="chip" data-filter="ultra">Ultraのみ</button>
+      <h2>一覧</h2>
+      <div class="tabs" id="mainTabs" role="tablist">
+        <button type="button" class="tab on" data-tab="ask">出品中</button>
+        <button type="button" class="tab" data-tab="sold7">成約(7日)</button>
+        <button type="button" class="tab" data-tab="sold30">成約(30日)</button>
       </div>
+
+      <div class="tab-panel on" id="panel-ask">
+        <div class="filters" id="invFilters">
+          <button type="button" class="chip on" data-filter="all">すべて</button>
+          <button type="button" class="chip" data-filter="apple_refurb">整備済</button>
+          <button type="button" class="chip" data-filter="kakaku">価格.com</button>
+          <button type="button" class="chip" data-filter="mercari">メルカリ</button>
+          <button type="button" class="chip" data-filter="ultra">Ultra</button>
+          <button type="button" class="chip" data-filter="ram64">64GB+</button>
+          <button type="button" class="chip" data-filter="ram96">96GB+</button>
+          <button type="button" class="chip" data-filter="ramna">RAM不明</button>
+        </div>
+        <div class="toolbar">
+          <label>ソート
+            <select class="sort-select" id="invSort">
+              <option value="price-asc">価格 安い順</option>
+              <option value="price-desc">価格 高い順</option>
+              <option value="source">ソース</option>
+              <option value="spec">スペック</option>
+              <option value="ram-desc">メモリ 多い順</option>
+              <option value="ram-asc">メモリ 少ない順</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="invTable">
+            <thead>
+              <tr>
+                <th>ソース</th><th>スペック</th><th>メモリ</th><th>価格</th>
+                <th>状態/グレード</th><th>タイトル</th><th>リンク</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inv_rows}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="panel-sold">
+        <div class="filters" id="soldFilters">
+          <button type="button" class="chip on" data-filter="all">すべて</button>
+          <button type="button" class="chip" data-filter="ultra">Ultra</button>
+          <button type="button" class="chip" data-filter="ram64">64GB+</button>
+          <button type="button" class="chip" data-filter="ram96">96GB+</button>
+          <button type="button" class="chip" data-filter="ramna">RAM不明</button>
+        </div>
+        <div class="toolbar">
+          <label>ソート
+            <select class="sort-select" id="soldSort">
+              <option value="date-desc">日付 新しい順</option>
+              <option value="price-asc">価格 安い順</option>
+              <option value="price-desc">価格 高い順</option>
+              <option value="spec">スペック</option>
+              <option value="ram-desc">メモリ 多い順</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="soldTable">
+            <thead>
+              <tr>
+                <th>ソース</th><th>スペック</th><th>メモリ</th><th>価格</th>
+                <th>状態/グレード</th><th>日付</th><th>タイトル</th><th>リンク</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sold_rows}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>出品最安 vs 成約中央値（スペック別）</h2>
+      <p class="muted" style="margin-top:-0.4rem;margin-bottom:0.75rem;">「+X% vs 成約」は出品が成約相場より高いことを示します。</p>
       <div class="table-wrap">
-        <table id="invTable">
-          <thead>
-            <tr><th>ソース</th><th>スペック</th><th>価格</th><th>状態</th><th>タイトル</th><th></th></tr>
-          </thead>
+        <table>
+          <thead><tr><th>スペック</th><th>出品最安</th><th>成約中央値(7日)</th><th>乖離</th></tr></thead>
           <tbody>
-            {''.join(inv_rows) if inv_rows else '<tr><td colspan="6">在庫データなし（次回収集待ち）</td></tr>'}
+            {''.join(spread_rows) if spread_rows else '<tr><td colspan="4">比較できるデータがまだありません</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -809,17 +1287,28 @@ def _render_html(inv, series, info, now: str) -> str:
   </main>
 
   <footer>
-    Mac Studio Watch · L0読み取り / L1通知のみ · データ正本は収集した一次情報 · Plotly以外の外部通信なし
+    Mac Studio Watch v1.1 · L0読み取り / L1通知のみ · データ正本は収集した一次情報 · Plotly以外の外部通信なし
   </footer>
 
 <script>
 const SERIES = {plot_payload};
 const DEFAULT_SPEC = {default_json};
+const HUMAN = {human_json};
 const sel = document.getElementById('specSelect');
-const keys = Object.keys(SERIES).sort();
+
+function hasData(arr) {{
+  return Array.isArray(arr) && arr.some(v => v !== null && v !== undefined);
+}}
+
+const keys = Object.keys(SERIES).filter(k => {{
+  const s = SERIES[k];
+  return hasData(s.new_min) || hasData(s.refurb_min) || hasData(s.sold_med) || hasData(s.ask_min);
+}}).sort();
+
 keys.forEach(k => {{
   const o = document.createElement('option');
-  o.value = k; o.textContent = k;
+  o.value = k;
+  o.textContent = HUMAN[k] || k;
   if (k === DEFAULT_SPEC) o.selected = true;
   sel.appendChild(o);
 }});
@@ -831,16 +1320,21 @@ function draw(key) {{
     el.innerHTML = '<p class="muted">このスペックの推移はまだありません</p>';
     return;
   }}
-  const traces = [
-    {{x:s.dates, y:s.new_min, name:'新品最安', mode:'lines+markers',
-      line:{{color:'#7eb8ff', width:2}}, marker:{{size:6}}, connectgaps:false}},
-    {{x:s.dates, y:s.refurb_min, name:'整備済品', mode:'lines+markers',
-      line:{{color:'#ffb454', width:2}}, marker:{{size:6}}, connectgaps:false}},
-    {{x:s.dates, y:s.sold_med, name:'メルカリ成約中央値', mode:'lines+markers',
-      line:{{color:'#3dd68c', width:2, dash:'dot'}}, marker:{{size:6}}, connectgaps:false}},
-    {{x:s.dates, y:s.ask_min, name:'メルカリ出品最安', mode:'lines+markers',
-      line:{{color:'#f0a0c0', width:1.5}}, marker:{{size:5}}, connectgaps:false}},
+  const defs = [
+    {{y:s.new_min, name:'新品最安', color:'#7eb8ff', dash:undefined, w:2}},
+    {{y:s.refurb_min, name:'整備済品', color:'#ffb454', dash:undefined, w:2}},
+    {{y:s.sold_med, name:'メルカリ成約中央値', color:'#3dd68c', dash:'dot', w:2}},
+    {{y:s.ask_min, name:'メルカリ出品最安', color:'#f0a0c0', dash:undefined, w:1.5}},
   ];
+  const traces = defs.filter(d => hasData(d.y)).map(d => ({{
+    x: s.dates, y: d.y, name: d.name, mode: 'lines+markers',
+    line: {{color: d.color, width: d.w, dash: d.dash}},
+    marker: {{size: 6}}, connectgaps: false
+  }}));
+  if (!traces.length) {{
+    el.innerHTML = '<p class="muted">このスペックの推移はまだありません</p>';
+    return;
+  }}
   Plotly.newPlot('chart', traces, {{
     margin: {{t:16, r:16, b:48, l:72}},
     paper_bgcolor: 'rgba(0,0,0,0)',
@@ -853,27 +1347,108 @@ function draw(key) {{
   }}, {{displayModeBar:false, responsive:true}});
 }}
 sel.addEventListener('change', () => draw(sel.value));
-if (keys.length) draw(sel.value || keys[0]);
-else document.getElementById('chart').innerHTML = '<p class="muted">推移データがまだありません。数日たつと線が伸びます。</p>';
+if (keys.length) {{
+  const start = keys.includes(DEFAULT_SPEC) ? DEFAULT_SPEC : keys[0];
+  sel.value = start;
+  draw(start);
+}} else {{
+  document.getElementById('chart').innerHTML = '<p class="muted">推移データがまだありません。数日たつと線が伸びます。</p>';
+}}
 
-/* inventory filters */
-const rows = [...document.querySelectorAll('#invTable tbody tr')];
-document.getElementById('filters').addEventListener('click', (e) => {{
+/* tabs */
+const soldDays = {{ sold7: 7, sold30: 30 }};
+let soldWindow = 7;
+document.getElementById('mainTabs').addEventListener('click', (e) => {{
+  const btn = e.target.closest('.tab');
+  if (!btn) return;
+  document.querySelectorAll('#mainTabs .tab').forEach(t => t.classList.remove('on'));
+  btn.classList.add('on');
+  const tab = btn.dataset.tab;
+  const askPanel = document.getElementById('panel-ask');
+  const soldPanel = document.getElementById('panel-sold');
+  if (tab === 'ask') {{
+    askPanel.classList.add('on');
+    soldPanel.classList.remove('on');
+  }} else {{
+    askPanel.classList.remove('on');
+    soldPanel.classList.add('on');
+    soldWindow = soldDays[tab] || 30;
+    applySoldFilter();
+  }}
+}});
+
+function matchFilter(tr, f) {{
+  const src = tr.dataset.source || '';
+  const ultra = tr.dataset.ultra === '1';
+  const ram = parseInt(tr.dataset.ram, 10);
+  const ramUnknown = tr.dataset.ramUnknown === '1';
+  if (f === 'all') return true;
+  if (f === 'apple_refurb' || f === 'kakaku' || f === 'mercari') return src === f;
+  if (f === 'ultra') return ultra;
+  if (f === 'ram64') return !ramUnknown && ram >= 64;
+  if (f === 'ram96') return !ramUnknown && ram >= 96;
+  if (f === 'ramna') return ramUnknown;
+  return true;
+}}
+
+function sortRows(tbody, mode) {{
+  const rows = [...tbody.querySelectorAll('tr')].filter(tr => !tr.classList.contains('empty'));
+  const keyNum = (tr, name) => parseInt(tr.dataset[name], 10);
+  rows.sort((a, b) => {{
+    if (mode === 'price-asc') return keyNum(a,'price') - keyNum(b,'price');
+    if (mode === 'price-desc') return keyNum(b,'price') - keyNum(a,'price');
+    if (mode === 'ram-asc') return keyNum(a,'ram') - keyNum(b,'ram');
+    if (mode === 'ram-desc') return keyNum(b,'ram') - keyNum(a,'ram');
+    if (mode === 'source') return (a.dataset.source||'').localeCompare(b.dataset.source||'');
+    if (mode === 'spec') return (a.dataset.spec||'').localeCompare(b.dataset.spec||'');
+    if (mode === 'date-desc') return keyNum(a,'days') - keyNum(b,'days');
+    return 0;
+  }});
+  rows.forEach(r => tbody.appendChild(r));
+}}
+
+let invFilter = 'all';
+function applyInvFilter() {{
+  const tbody = document.querySelector('#invTable tbody');
+  tbody.querySelectorAll('tr').forEach(tr => {{
+    if (tr.classList.contains('empty')) return;
+    tr.style.display = matchFilter(tr, invFilter) ? '' : 'none';
+  }});
+}}
+document.getElementById('invFilters').addEventListener('click', (e) => {{
   const btn = e.target.closest('.chip');
   if (!btn) return;
-  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  document.querySelectorAll('#invFilters .chip').forEach(c => c.classList.remove('on'));
   btn.classList.add('on');
-  const f = btn.dataset.filter;
-  rows.forEach(tr => {{
-    const src = (tr.querySelector('.src') || {{}}).className || '';
-    const spec = (tr.querySelector('code') || {{}}).textContent || '';
-    let show = true;
-    if (f === 'apple_refurb') show = src.includes('apple_refurb');
-    else if (f === 'kakaku') show = src.includes('kakaku');
-    else if (f === 'mercari') show = src.includes('mercari');
-    else if (f === 'ultra') show = /Ultra/i.test(spec);
-    tr.style.display = show ? '' : 'none';
+  invFilter = btn.dataset.filter;
+  applyInvFilter();
+}});
+document.getElementById('invSort').addEventListener('change', (e) => {{
+  sortRows(document.querySelector('#invTable tbody'), e.target.value);
+  applyInvFilter();
+}});
+
+let soldFilter = 'all';
+function applySoldFilter() {{
+  const tbody = document.querySelector('#soldTable tbody');
+  tbody.querySelectorAll('tr').forEach(tr => {{
+    if (tr.classList.contains('empty')) return;
+    const days = parseInt(tr.dataset.days, 10) || 0;
+    const inWindow = days <= soldWindow;
+    tr.style.display = (inWindow && matchFilter(tr, soldFilter)) ? '' : 'none';
   }});
+}}
+document.getElementById('soldFilters').addEventListener('click', (e) => {{
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  document.querySelectorAll('#soldFilters .chip').forEach(c => c.classList.remove('on'));
+  btn.classList.add('on');
+  soldFilter = btn.dataset.filter;
+  applySoldFilter();
+}});
+document.getElementById('soldSort').addEventListener('change', (e) => {{
+  sortRows(document.querySelector('#soldTable tbody'), e.target.value);
+  applySoldFilter();
 }});
 </script>
 </body>

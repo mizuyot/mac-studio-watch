@@ -14,6 +14,7 @@
     --line: rgba(232,240,234,0.12);
     --accent: #3dd68c;
     --accent2: #7eb8ff;
+    --teal: #2ec4b6;
     --warn: #ffb454;
     --hot: #ff6b6b;
     --panel: rgba(21, 32, 27, 0.72);
@@ -25,8 +26,8 @@
     font-family: "Avenir Next", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
     color: var(--ink);
     background:
-      radial-gradient(900px 500px at 85% -10%, rgba(61,214,140,0.18), transparent 55%),
-      radial-gradient(700px 480px at -5% 20%, rgba(126,184,255,0.12), transparent 50%),
+      radial-gradient(900px 500px at 85% -10%, rgba(46,196,182,0.16), transparent 55%),
+      radial-gradient(700px 480px at -5% 20%, rgba(61,214,140,0.12), transparent 50%),
       linear-gradient(165deg, var(--bg0), var(--bg1) 45%, #101816);
     min-height: 100vh;
   }
@@ -35,7 +36,7 @@
 
   .hero {
     position: relative;
-    padding: 3.5rem 1.5rem 2.5rem;
+    padding: 3.2rem 1.5rem 2.2rem;
     overflow: hidden;
     border-bottom: 1px solid var(--line);
   }
@@ -43,38 +44,31 @@
     content: "";
     position: absolute; inset: 0;
     background:
-      linear-gradient(90deg, transparent 0%, rgba(61,214,140,0.04) 50%, transparent 100%),
+      linear-gradient(90deg, transparent 0%, rgba(46,196,182,0.05) 50%, transparent 100%),
       repeating-linear-gradient(
-        -12deg,
-        transparent,
-        transparent 18px,
-        rgba(232,240,234,0.025) 18px,
-        rgba(232,240,234,0.025) 19px
+        -12deg, transparent, transparent 18px,
+        rgba(232,240,234,0.025) 18px, rgba(232,240,234,0.025) 19px
       );
     pointer-events: none;
   }
-  .hero-inner {
-    position: relative;
-    max-width: 1120px;
-    margin: 0 auto;
-  }
+  .hero-inner { position: relative; max-width: 1120px; margin: 0 auto; }
   .brand {
-    font-size: clamp(2.4rem, 5vw, 3.6rem);
+    font-size: clamp(2.3rem, 5vw, 3.5rem);
     font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.05;
-    margin: 0 0 0.75rem;
+    margin: 0 0 0.7rem;
   }
-  .brand span { color: var(--accent); }
+  .brand span { color: var(--teal); }
   .lede {
-    max-width: 34rem;
-    font-size: 1.05rem;
+    max-width: 36rem;
+    font-size: 1.02rem;
     color: var(--muted);
     line-height: 1.55;
-    margin: 0 0 1.5rem;
+    margin: 0 0 1.35rem;
   }
   .hero-meta {
-    display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem;
+    display: flex; flex-wrap: wrap; gap: 0.7rem 1.2rem;
     font-size: 0.9rem; color: var(--muted);
   }
   .hero-meta strong { color: var(--ink); font-weight: 600; }
@@ -84,40 +78,56 @@
     margin: 0 auto;
     padding: 1.75rem 1.25rem 4rem;
   }
-  .grid-3 {
+  .grid-stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1rem;
-    margin-bottom: 1.25rem;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.9rem;
+    margin-bottom: 1.2rem;
   }
-  @media (max-width: 840px) {
-    .grid-3 { grid-template-columns: 1fr; }
+  @media (max-width: 900px) {
+    .grid-stats { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 520px) {
+    .grid-stats { grid-template-columns: 1fr; }
   }
   .stat {
     border: 1px solid var(--line);
     background: var(--panel);
     backdrop-filter: blur(8px);
     border-radius: 14px;
-    padding: 1.1rem 1.2rem;
+    padding: 1.05rem 1.15rem;
   }
   .stat h2 {
-    margin: 0 0 0.45rem;
-    font-size: 0.78rem;
+    margin: 0 0 0.4rem;
+    font-size: 0.72rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--muted);
     font-weight: 600;
   }
   .stat .big {
-    font-size: 1.85rem;
+    font-size: 1.7rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--accent);
-    margin: 0 0 0.35rem;
+    margin: 0 0 0.3rem;
   }
   .stat .big.warn { color: var(--warn); }
   .stat .big.hot { color: var(--hot); }
-  .muted { color: var(--muted); font-size: 0.88rem; line-height: 1.45; margin: 0.35rem 0 0; }
+  .muted { color: var(--muted); font-size: 0.88rem; line-height: 1.45; margin: 0.3rem 0 0; }
+
+  .dod-badge {
+    display: inline-block;
+    margin-top: 0.35rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.28rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+  .dod-up { color: var(--hot); background: rgba(255,107,107,0.12); }
+  .dod-down { color: var(--accent); background: rgba(61,214,140,0.12); }
+  .dod-flat { color: var(--muted); }
 
   .gauge-track {
     position: relative;
@@ -144,32 +154,33 @@
     background: var(--panel);
     backdrop-filter: blur(8px);
     border-radius: 16px;
-    padding: 1.25rem 1.35rem 1.4rem;
-    margin-bottom: 1.15rem;
+    padding: 1.2rem 1.3rem 1.35rem;
+    margin-bottom: 1.1rem;
   }
   section.block > h2 {
-    margin: 0 0 0.9rem;
-    font-size: 1.15rem;
+    margin: 0 0 0.85rem;
+    font-size: 1.12rem;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
   .toolbar {
-    display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
-    margin-bottom: 0.75rem;
+    display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center;
+    margin-bottom: 0.7rem;
   }
-  select {
+  select, .sort-select {
     font: inherit;
     color: var(--ink);
     background: #0f1915;
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 0.45rem 0.7rem;
+    padding: 0.5rem 0.75rem;
+    min-height: 44px;
   }
   #chart { height: 420px; }
 
   .refurb-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 0.85rem;
   }
   .refurb-card {
@@ -183,65 +194,118 @@
     transition: border-color .15s, transform .15s;
   }
   .refurb-card:hover {
-    border-color: var(--accent2);
+    border-color: var(--teal);
     text-decoration: none;
     transform: translateY(-1px);
   }
-  .refurb-card.hot { border-color: rgba(255,107,107,0.55); }
-  .refurb-card.watch { border-color: rgba(255,180,84,0.45); }
+  .refurb-card.ultra { border-color: rgba(255,180,84,0.5); }
   .refurb-kicker {
-    font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase;
+    font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
     color: var(--muted); margin-bottom: 0.35rem;
   }
-  .refurb-card.hot .refurb-kicker { color: var(--hot); }
-  .refurb-card.watch .refurb-kicker { color: var(--warn); }
-  .refurb-price { font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; }
-  .refurb-meta { font-size: 0.85rem; color: var(--muted); margin: 0.2rem 0 0.55rem; }
-  .refurb-title { font-size: 0.88rem; line-height: 1.4; color: var(--ink); opacity: 0.9; }
+  .refurb-card.ultra .refurb-kicker { color: var(--warn); }
+  .refurb-price { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
+  .refurb-meta { font-size: 0.85rem; color: var(--muted); margin: 0.2rem 0 0.4rem; }
+  .refurb-spec { font-size: 0.9rem; margin-bottom: 0.35rem; }
+  .refurb-title { font-size: 0.85rem; line-height: 1.4; opacity: 0.88; }
+
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 0.45rem;
+    margin-bottom: 0.85rem;
+  }
+  .tab {
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.55rem 1rem;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .tab.on {
+    color: var(--ink);
+    border-color: var(--teal);
+    background: rgba(46,196,182,0.12);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.on { display: block; }
+
+  .filters {
+    display: flex; flex-wrap: wrap; gap: 0.45rem;
+    margin-bottom: 0.7rem;
+  }
+  .chip {
+    font: inherit;
+    font-size: 0.82rem;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0.4rem 0.85rem;
+    min-height: 40px;
+    cursor: pointer;
+  }
+  .chip.on, .chip:hover {
+    color: var(--ink);
+    border-color: var(--accent);
+  }
 
   table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
   }
   th, td {
     text-align: left;
-    padding: 0.55rem 0.45rem;
+    padding: 0.6rem 0.5rem;
     border-bottom: 1px solid var(--line);
     vertical-align: top;
   }
   th {
     color: var(--muted);
     font-weight: 600;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     letter-spacing: 0.04em;
+    white-space: nowrap;
   }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--ink); }
   td.price {
     font-family: "Avenir Next Condensed", "Menlo", "Hiragino Sans", monospace;
     font-weight: 600;
     white-space: nowrap;
   }
-  td.title { color: rgba(232,240,234,0.88); }
+  td.ram { white-space: nowrap; font-weight: 600; color: var(--teal); }
+  td.title { color: rgba(232,240,234,0.88); min-width: 10rem; }
+  .spec-h { font-weight: 500; }
+  .spec-key { margin-top: 0.2rem; }
   code {
     font-family: "Menlo", "Hiragino Sans", monospace;
-    font-size: 0.78rem;
-    background: rgba(61,214,140,0.08);
-    padding: 0.12rem 0.35rem;
-    border-radius: 6px;
+    font-size: 0.7rem;
+    background: rgba(46,196,182,0.08);
+    padding: 0.1rem 0.3rem;
+    border-radius: 5px;
+    color: var(--muted);
   }
   .btn {
-    display: inline-block;
-    padding: 0.25rem 0.6rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    min-width: 48px;
+    padding: 0.35rem 0.7rem;
     border-radius: 999px;
     border: 1px solid var(--line);
     color: var(--ink);
-    font-size: 0.78rem;
+    font-size: 0.8rem;
   }
   .btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
   .src {
     display: inline-block;
     font-size: 0.75rem;
-    padding: 0.15rem 0.45rem;
+    padding: 0.2rem 0.45rem;
     border-radius: 6px;
     background: rgba(232,240,234,0.06);
   }
@@ -251,39 +315,29 @@
   .tag {
     display: inline-block;
     font-size: 0.68rem;
-    padding: 0.1rem 0.4rem;
+    padding: 0.12rem 0.42rem;
     border-radius: 999px;
     margin-left: 0.25rem;
     vertical-align: middle;
   }
-  .tag-hot { background: rgba(255,107,107,0.18); color: var(--hot); }
-  .tag-watch { background: rgba(255,180,84,0.15); color: var(--warn); }
+  .tag-ultra { background: rgba(255,180,84,0.18); color: var(--warn); }
+
+  .spread.pos { color: var(--hot); font-weight: 600; }
+  .spread.neg { color: var(--accent); font-weight: 600; }
 
   .health-row {
-    display: flex; flex-wrap: wrap; gap: 0.65rem 1rem;
-    font-size: 0.85rem;
+    display: flex; flex-direction: column; gap: 0.45rem;
+    font-size: 0.88rem;
   }
   .health.ok { color: var(--accent); }
   .health.fail { color: var(--hot); }
   .health.skip { color: var(--warn); }
 
-  .filters {
-    display: flex; flex-wrap: wrap; gap: 0.5rem;
-    margin-bottom: 0.75rem;
-  }
-  .chip {
-    font: inherit;
-    font-size: 0.82rem;
-    color: var(--muted);
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 0.3rem 0.75rem;
-    cursor: pointer;
-  }
-  .chip.on, .chip:hover {
-    color: var(--ink);
-    border-color: var(--accent);
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 -0.25rem;
+    padding: 0 0.25rem;
   }
   footer {
     max-width: 1120px;
@@ -292,7 +346,6 @@
     color: var(--muted);
     font-size: 0.8rem;
   }
-  .table-wrap { overflow-x: auto; }
 </style>
 </head>
 <body>
@@ -301,37 +354,43 @@
       <h1 class="brand">Mac Studio <span>Watch</span></h1>
       <p class="lede">国内の在庫と相場を、毎日自動で集めた読み取り専用の価格ボード。買う操作は一切しません。</p>
       <div class="hero-meta">
-        <div>更新 <strong>2026-08-04 02:13 JST</strong></div>
-        <div>在庫表示 <strong>6 件</strong></div>
-        <div>スペック系列 <strong>8</strong></div>
+        <div>最終更新 <strong>2026-08-04 02:34 JST</strong></div>
+        <div>次回収集 8/4 7:00（定時 7:00 / 19:00） · 整備済は毎時（次 8/4 3:00）</div>
+        <div>出品中 <strong>7 件</strong></div>
+        <div>成約(30日) <strong>8 件</strong></div>
       </div>
     </div>
   </header>
 
   <main>
-    <div class="grid-3">
+    <div class="grid-stats">
       <div class="stat">
         <h2>買い時ゲージ（新品最安）</h2>
         <div class="big">データ蓄積中</div>
         
-        <p class="muted">いまの新品最安目安 ¥278,800</p>
+        <p class="muted">いまの新品最安 ¥278,800</p>
       </div>
       <div class="stat">
         <h2>中古 ÷ 新品</h2>
         <div class="big ">82%</div>
-        <p class="muted">中古のほうが安い傾向。メルカリ成約中央値（7日・2件） ¥228,000</p>
+        <p class="muted">中古のほうが安い傾向。成約中央値7日（1件） ¥228,000</p>
       </div>
       <div class="stat">
-        <h2>整備済品</h2>
-        <div class="big ">1 件</div>
-        <p class="muted">狙い: RAM 96GB以上の M3/M4 Ultra。出たらDiscordにも通知します。</p>
+        <h2>整備済件数</h2>
+        <div class="big hot">1 件</div>
+        <p class="muted">Ultra が出たら Discord に通知します（RAM問わず）。</p>
+      </div>
+      <div class="stat">
+        <h2>前日比（価格.com最安）</h2>
+        <div class="big">¥278,800</div>
+        <p class="muted">前日データなし</p>
       </div>
     </div>
 
     <section class="block">
       <h2>Apple整備済品ハイライト</h2>
       <div class="refurb-grid">
-        <a class="refurb-card watch" href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener"><div class="refurb-kicker">Ultra在庫</div><div class="refurb-price">¥2,140,800</div><div class="refurb-meta">定価比 −-138% · M3Ultra/32C80G/NA/NA</div><div class="refurb-title">Mac Studio [整備済製品] 32コアCPUと80コアGPUを搭載したApple M3 Ultraチップ</div></a>
+        <a class="refurb-card ultra" href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener"><div class="refurb-kicker">Ultra在庫<span class="tag tag-ultra">Ultra</span></div><div class="refurb-price">¥2,140,800</div><div class="refurb-meta">定価比 — · 96GB</div><div class="refurb-spec">M3 Ultra · 32C/80G · 96GB · 16TB</div><div class="refurb-title">Mac Studio [整備済製品] 32コアCPUと80コアGPUを搭載したApple M3 Ultraチップ</div></a>
       </div>
     </section>
 
@@ -341,7 +400,7 @@
         <label>スペック
           <select id="specSelect"></select>
         </label>
-        <span class="muted">線: 新品最安 / 整備済 / メルカリ成約中央値 / メルカリ出品最安</span>
+        <span class="muted">線: 新品最安 / 整備済 / 成約中央値 / 出品最安（空系列は非表示）</span>
       </div>
       <div id="chart"></div>
     </section>
@@ -350,30 +409,103 @@
       <h2>スペック別・いま一番安い在庫</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>スペック</th><th>価格</th><th>ソース</th><th>状態</th><th></th></tr></thead>
+          <thead><tr><th>スペック</th><th>メモリ</th><th>価格</th><th>ソース</th><th>状態</th><th></th></tr></thead>
           <tbody>
-            <tr><td><code>M1Max/10C24G/32/512</code></td><td class='price'>¥278,800</td><td>価格.com</td><td>新品</td><td><a href="https://kakaku.com/item/K0001426888/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><code>M4Max/14C32G/36/512</code></td><td class='price'>¥419,800</td><td>価格.com</td><td>新品</td><td><a href="https://kakaku.com/item/K0001679678/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><code>M1Ultra/20C48G/64/1024</code></td><td class='price'>¥542,040</td><td>価格.com</td><td>新品</td><td><a href="https://kakaku.com/item/K0001426889/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><code>M4Max/16C40G/36/512</code></td><td class='price'>¥899,800</td><td>価格.com</td><td>新品</td><td><a href="https://kakaku.com/item/K0001679679/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><code>M3Ultra/32C80G/NA/NA</code></td><td class='price'>¥2,140,800</td><td>Apple整備済</td><td>整備済</td><td><a href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener">見る</a></td></tr>
+            <tr><td><span class='spec-h'>M1 Max · 10C/24G · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/10C24G/32/512</code></div></td><td class='ram'>32GB</td><td class='price'>¥278,800</td><td>価格.com</td><td>新品</td><td><a class="btn" href="https://kakaku.com/item/K0001426888/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='spec-h'>M4 Max · 14C/32G · 36GB · 512GB</span> <div class='spec-key'><code>M4Max/14C32G/36/512</code></div></td><td class='ram'>36GB</td><td class='price'>¥419,800</td><td>価格.com</td><td>新品</td><td><a class="btn" href="https://kakaku.com/item/K0001679678/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='spec-h'>M1 Ultra · NA · 64GB · 1TB</span> <span class="tag tag-ultra">Ultra</span><div class='spec-key'><code>M1Ultra/NA/64/1024</code></div></td><td class='ram'>64GB</td><td class='price'>¥596,520</td><td>価格.com</td><td>新品</td><td><a class="btn" href="https://kakaku.com/item/K0001426889/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='spec-h'>M4 Max · 16C/40G · 36GB · 512GB</span> <div class='spec-key'><code>M4Max/16C40G/36/512</code></div></td><td class='ram'>36GB</td><td class='price'>¥899,800</td><td>価格.com</td><td>新品</td><td><a class="btn" href="https://kakaku.com/item/K0001679679/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='spec-h'>M3 Ultra · 32C/80G · 96GB · 16TB</span> <span class="tag tag-ultra">Ultra</span><div class='spec-key'><code>M3Ultra/32C80G/96/16384</code></div></td><td class='ram'>96GB</td><td class='price'>¥2,140,800</td><td>Apple整備済</td><td>整備済</td><td><a class="btn" href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener">見る</a></td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
     <section class="block">
-      <h2>国内在庫一覧</h2>
-      <div class="filters" id="filters">
-        <button type="button" class="chip on" data-filter="all">すべて</button>
-        <button type="button" class="chip" data-filter="apple_refurb">整備済</button>
-        <button type="button" class="chip" data-filter="kakaku">価格.com</button>
-        <button type="button" class="chip" data-filter="mercari">メルカリ</button>
-        <button type="button" class="chip" data-filter="ultra">Ultraのみ</button>
+      <h2>一覧</h2>
+      <div class="tabs" id="mainTabs" role="tablist">
+        <button type="button" class="tab on" data-tab="ask">出品中</button>
+        <button type="button" class="tab" data-tab="sold7">成約(7日)</button>
+        <button type="button" class="tab" data-tab="sold30">成約(30日)</button>
       </div>
+
+      <div class="tab-panel on" id="panel-ask">
+        <div class="filters" id="invFilters">
+          <button type="button" class="chip on" data-filter="all">すべて</button>
+          <button type="button" class="chip" data-filter="apple_refurb">整備済</button>
+          <button type="button" class="chip" data-filter="kakaku">価格.com</button>
+          <button type="button" class="chip" data-filter="mercari">メルカリ</button>
+          <button type="button" class="chip" data-filter="ultra">Ultra</button>
+          <button type="button" class="chip" data-filter="ram64">64GB+</button>
+          <button type="button" class="chip" data-filter="ram96">96GB+</button>
+          <button type="button" class="chip" data-filter="ramna">RAM不明</button>
+        </div>
+        <div class="toolbar">
+          <label>ソート
+            <select class="sort-select" id="invSort">
+              <option value="price-asc">価格 安い順</option>
+              <option value="price-desc">価格 高い順</option>
+              <option value="source">ソース</option>
+              <option value="spec">スペック</option>
+              <option value="ram-desc">メモリ 多い順</option>
+              <option value="ram-asc">メモリ 少ない順</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="invTable">
+            <thead>
+              <tr>
+                <th>ソース</th><th>スペック</th><th>メモリ</th><th>価格</th>
+                <th>状態/グレード</th><th>タイトル</th><th>リンク</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-source="kakaku" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="278800" data-spec="M1Max/10C24G/32/512"><td data-sort="kakaku"><span class='src src-kakaku'>価格.com</span></td><td data-sort="M1Max/10C24G/32/512"><span class='spec-h'>M1 Max · 10C/24G · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/10C24G/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="278800" class='price'>¥278,800</td><td>新品</td><td class='title'>Apple Mac Studio MJMV3J/A [シルバー]（取扱2店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001426888/" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="kakaku" data-ultra="0" data-ram="36" data-ram-unknown="0" data-days="0" data-price="419800" data-spec="M4Max/14C32G/36/512"><td data-sort="kakaku"><span class='src src-kakaku'>価格.com</span></td><td data-sort="M4Max/14C32G/36/512"><span class='spec-h'>M4 Max · 14C/32G · 36GB · 512GB</span> <div class='spec-key'><code>M4Max/14C32G/36/512</code></div></td><td data-sort="36" class='ram'>36GB</td><td data-sort="419800" class='price'>¥419,800</td><td>新品</td><td class='title'>Apple Mac Studio MU963J/A [シルバー]（取扱1店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001679678/" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="kakaku" data-ultra="1" data-ram="64" data-ram-unknown="0" data-days="0" data-price="596520" data-spec="M1Ultra/NA/64/1024"><td data-sort="kakaku"><span class='src src-kakaku'>価格.com</span></td><td data-sort="M1Ultra/NA/64/1024"><span class='spec-h'>M1 Ultra · NA · 64GB · 1TB</span> <span class="tag tag-ultra">Ultra</span><div class='spec-key'><code>M1Ultra/NA/64/1024</code></div></td><td data-sort="64" class='ram'>64GB</td><td data-sort="596520" class='price'>¥596,520</td><td>新品</td><td class='title'>Apple Mac Studio MJMW3J/A [シルバー]（取扱1店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001426889/" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="kakaku" data-ultra="0" data-ram="36" data-ram-unknown="0" data-days="0" data-price="899800" data-spec="M4Max/16C40G/36/512"><td data-sort="kakaku"><span class='src src-kakaku'>価格.com</span></td><td data-sort="M4Max/16C40G/36/512"><span class='spec-h'>M4 Max · 16C/40G · 36GB · 512GB</span> <div class='spec-key'><code>M4Max/16C40G/36/512</code></div></td><td data-sort="36" class='ram'>36GB</td><td data-sort="899800" class='price'>¥899,800</td><td>新品</td><td class='title'>Apple Mac Studio MU973J/A [シルバー]（取扱1店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001679679/" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="apple_refurb" data-ultra="1" data-ram="96" data-ram-unknown="0" data-days="0" data-price="2140800" data-spec="M3Ultra/32C80G/96/16384"><td data-sort="apple_refurb"><span class='src src-apple_refurb'>Apple整備済</span></td><td data-sort="M3Ultra/32C80G/96/16384"><span class='spec-h'>M3 Ultra · 32C/80G · 96GB · 16TB</span> <span class="tag tag-ultra">Ultra</span><div class='spec-key'><code>M3Ultra/32C80G/96/16384</code></div></td><td data-sort="96" class='ram'>96GB</td><td data-sort="2140800" class='price'>¥2,140,800</td><td>整備済</td><td class='title'>Mac Studio [整備済製品] 32コアCPUと80コアGPUを搭載したApple M3 Ultraチップ</td><td><a class="btn" href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="-1" data-ram-unknown="1" data-days="0" data-price="32000" data-spec="UNKNOWN"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="UNKNOWN"><span class='spec-h'>不明</span> <div class='spec-key'><code>UNKNOWN</code></div></td><td data-sort="-1" class='ram'>RAM不明</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td class='title'>【中古】Apple Mac Studio</td><td><a class="btn" href="https://jp.mercari.com/item/m80333390293" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="-1" data-ram-unknown="1" data-days="0" data-price="365000" data-spec="UNKNOWN"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="UNKNOWN"><span class='spec-h'>不明</span> <div class='spec-key'><code>UNKNOWN</code></div></td><td data-sort="-1" class='ram'>RAM不明</td><td data-sort="365000" class='price'>¥365,000</td><td>中古</td><td class='title'>【中古】Apple Mac Studio</td><td><a class="btn" href="https://jp.mercari.com/item/m43702353098" target="_blank" rel="noopener">見る</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="panel-sold">
+        <div class="filters" id="soldFilters">
+          <button type="button" class="chip on" data-filter="all">すべて</button>
+          <button type="button" class="chip" data-filter="ultra">Ultra</button>
+          <button type="button" class="chip" data-filter="ram64">64GB+</button>
+          <button type="button" class="chip" data-filter="ram96">96GB+</button>
+          <button type="button" class="chip" data-filter="ramna">RAM不明</button>
+        </div>
+        <div class="toolbar">
+          <label>ソート
+            <select class="sort-select" id="soldSort">
+              <option value="date-desc">日付 新しい順</option>
+              <option value="price-asc">価格 安い順</option>
+              <option value="price-desc">価格 高い順</option>
+              <option value="spec">スペック</option>
+              <option value="ram-desc">メモリ 多い順</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="soldTable">
+            <thead>
+              <tr>
+                <th>ソース</th><th>スペック</th><th>メモリ</th><th>価格</th>
+                <th>状態/グレード</th><th>日付</th><th>タイトル</th><th>リンク</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="32000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m25865199691" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="32000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m37894565038" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="32000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m48430741070" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="32000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m62277388510" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="32000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="32000" class='price'>¥32,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m69536050482" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="228000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="228000" class='price'>¥228,000</td><td>中古</td><td data-sort="8/4 2:32">8/4 2:32</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m59791197389" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="53000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="53000" class='price'>¥53,000</td><td>中古</td><td data-sort="8/4 2:02">8/4 2:02</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m29356316601" target="_blank" rel="noopener">見る</a></td></tr><tr data-source="mercari" data-ultra="0" data-ram="32" data-ram-unknown="0" data-days="0" data-price="53000" data-spec="M1Max/NA/32/512"><td data-sort="mercari"><span class='src src-mercari'>メルカリ</span></td><td data-sort="M1Max/NA/32/512"><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> <div class='spec-key'><code>M1Max/NA/32/512</code></div></td><td data-sort="32" class='ram'>32GB</td><td data-sort="53000" class='price'>¥53,000</td><td>中古</td><td data-sort="8/4 2:02">8/4 2:02</td><td class='title'>Mac Studio M1 Max 32GB 512GB 元箱付 動作確認済</td><td><a class="btn" href="https://jp.mercari.com/item/m99941412653" target="_blank" rel="noopener">見る</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>出品最安 vs 成約中央値（スペック別）</h2>
+      <p class="muted" style="margin-top:-0.4rem;margin-bottom:0.75rem;">「+X% vs 成約」は出品が成約相場より高いことを示します。</p>
       <div class="table-wrap">
-        <table id="invTable">
-          <thead>
-            <tr><th>ソース</th><th>スペック</th><th>価格</th><th>状態</th><th>タイトル</th><th></th></tr>
-          </thead>
+        <table>
+          <thead><tr><th>スペック</th><th>出品最安</th><th>成約中央値(7日)</th><th>乖離</th></tr></thead>
           <tbody>
-            <tr><td><span class='src src-kakaku'>価格.com</span></td><td><code>M1Max/10C24G/32/512</code> </td><td class='price'>¥278,800</td><td>新品</td><td class='title'>Apple Mac Studio MJMV3J/A [シルバー]（取扱2店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001426888/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='src src-kakaku'>価格.com</span></td><td><code>M4Max/14C32G/36/512</code> </td><td class='price'>¥419,800</td><td>新品</td><td class='title'>Apple Mac Studio MU963J/A [シルバー]（取扱1店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001679678/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='src src-kakaku'>価格.com</span></td><td><code>M1Ultra/20C48G/64/1024</code> </td><td class='price'>¥542,040</td><td>新品</td><td class='title'>Apple Mac Studio MJMW3J/A [シルバー]（取扱3店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001426889/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='src src-kakaku'>価格.com</span></td><td><code>M4Max/16C40G/36/512</code> </td><td class='price'>¥899,800</td><td>新品</td><td class='title'>Apple Mac Studio MU973J/A [シルバー]（取扱1店舗）</td><td><a class="btn" href="https://kakaku.com/item/K0001679679/" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='src src-apple_refurb'>Apple整備済</span></td><td><code>M3Ultra/32C80G/NA/NA</code> <span class="tag tag-watch">Ultra</span></td><td class='price'>¥2,140,800</td><td>整備済</td><td class='title'>Mac Studio [整備済製品] 32コアCPUと80コアGPUを搭載したApple M3 Ultraチップ</td><td><a class="btn" href="https://www.apple.com/jp/shop/product/g1cemj/a/Mac-Studio-整備済製品-32コアCPUと80コアGPUを搭載したApple-M3-Ultraチップ" target="_blank" rel="noopener">見る</a></td></tr><tr><td><span class='src src-mercari'>メルカリ</span></td><td><code>UNKNOWN</code> </td><td class='price'>¥365,000</td><td>中古</td><td class='title'>【中古】Apple Mac Studio</td><td><a class="btn" href="https://jp.mercari.com/item/m43702353098" target="_blank" rel="noopener">見る</a></td></tr>
+            <tr><td><span class='spec-h'>M1 Max · NA · 32GB · 512GB</span> </td><td class='price'>—</td><td class='price'>¥32,000</td><td class='spread '>—</td></tr>
           </tbody>
         </table>
       </div>
@@ -382,24 +514,35 @@
     <section class="block">
       <h2>取得の健康状態</h2>
       <div class="health-row">
-        <span class="health ok">● Apple定価 (ok/4)</span> <span class="health ok">● Apple整備済 (ok/1)</span> <span class="health fail">▲ 価格.com (fail/0)</span> <span class="health ok">● メルカリ (ok/10)</span>
+        <span class="health ok">● Apple定価 (ok/4) — 8/4 2:29</span> <span class="health ok">● Apple整備済 (ok/1) — 8/4 2:29</span> <span class="health ok">● 価格.com (ok/4) — 8/4 2:29</span> <span class="health ok">● メルカリ (ok/16) — 8/4 2:32</span>
       </div>
       <p class="muted">1ソースが落ちても他は止めません。失敗は欠測のまま残し、数字を埋めません。</p>
     </section>
   </main>
 
   <footer>
-    Mac Studio Watch · L0読み取り / L1通知のみ · データ正本は収集した一次情報 · Plotly以外の外部通信なし
+    Mac Studio Watch v1.1 · L0読み取り / L1通知のみ · データ正本は収集した一次情報 · Plotly以外の外部通信なし
   </footer>
 
 <script>
-const SERIES = {"M1Max/10C24G/32/512": {"dates": ["2026-08-03"], "new_min": [278800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M1Max/NA/32/512": {"dates": ["2026-08-03"], "new_min": [null], "refurb_min": [null], "sold_med": [228000], "ask_min": [null]}, "M1Ultra/20C48G/64/1024": {"dates": ["2026-08-03"], "new_min": [542040], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/28C60G/96/1024": {"dates": ["2026-08-03"], "new_min": [899800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/32C80G/96/1024": {"dates": ["2026-08-03"], "new_min": [1169800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/32C80G/NA/NA": {"dates": ["2026-08-03"], "new_min": [null], "refurb_min": [2140800], "sold_med": [null], "ask_min": [null]}, "M4Max/14C32G/36/512": {"dates": ["2026-08-03"], "new_min": [419800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M4Max/16C40G/36/512": {"dates": ["2026-08-03"], "new_min": [599800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}};
+const SERIES = {"M1Max/10C24G/32/512": {"dates": ["2026-08-03"], "new_min": [278800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M1Max/NA/32/512": {"dates": ["2026-08-03"], "new_min": [null], "refurb_min": [null], "sold_med": [228000], "ask_min": [null]}, "M1Ultra/NA/64/1024": {"dates": ["2026-08-03"], "new_min": [596520], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/28C60G/96/1024": {"dates": ["2026-08-03"], "new_min": [899800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/32C80G/96/1024": {"dates": ["2026-08-03"], "new_min": [1169800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M3Ultra/32C80G/96/16384": {"dates": ["2026-08-03"], "new_min": [null], "refurb_min": [2140800], "sold_med": [null], "ask_min": [null]}, "M3Ultra/32C80G/NA/NA": {"dates": ["2026-08-03"], "new_min": [null], "refurb_min": [2140800], "sold_med": [null], "ask_min": [null]}, "M4Max/14C32G/36/512": {"dates": ["2026-08-03"], "new_min": [419800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}, "M4Max/16C40G/36/512": {"dates": ["2026-08-03"], "new_min": [599800], "refurb_min": [null], "sold_med": [null], "ask_min": [null]}};
 const DEFAULT_SPEC = "M3Ultra/28C60G/96/1024";
+const HUMAN = {"M1Max/10C24G/32/512": "M1 Max · 10C/24G · 32GB · 512GB", "M1Max/NA/32/512": "M1 Max · NA · 32GB · 512GB", "M1Ultra/NA/64/1024": "M1 Ultra · NA · 64GB · 1TB", "M3Ultra/28C60G/96/1024": "M3 Ultra · 28C/60G · 96GB · 1TB", "M3Ultra/32C80G/96/1024": "M3 Ultra · 32C/80G · 96GB · 1TB", "M3Ultra/32C80G/96/16384": "M3 Ultra · 32C/80G · 96GB · 16TB", "M3Ultra/32C80G/NA/NA": "M3 Ultra · 32C/80G · RAM不明 · —", "M4Max/14C32G/36/512": "M4 Max · 14C/32G · 36GB · 512GB", "M4Max/16C40G/36/512": "M4 Max · 16C/40G · 36GB · 512GB"};
 const sel = document.getElementById('specSelect');
-const keys = Object.keys(SERIES).sort();
+
+function hasData(arr) {
+  return Array.isArray(arr) && arr.some(v => v !== null && v !== undefined);
+}
+
+const keys = Object.keys(SERIES).filter(k => {
+  const s = SERIES[k];
+  return hasData(s.new_min) || hasData(s.refurb_min) || hasData(s.sold_med) || hasData(s.ask_min);
+}).sort();
+
 keys.forEach(k => {
   const o = document.createElement('option');
-  o.value = k; o.textContent = k;
+  o.value = k;
+  o.textContent = HUMAN[k] || k;
   if (k === DEFAULT_SPEC) o.selected = true;
   sel.appendChild(o);
 });
@@ -411,16 +554,21 @@ function draw(key) {
     el.innerHTML = '<p class="muted">このスペックの推移はまだありません</p>';
     return;
   }
-  const traces = [
-    {x:s.dates, y:s.new_min, name:'新品最安', mode:'lines+markers',
-      line:{color:'#7eb8ff', width:2}, marker:{size:6}, connectgaps:false},
-    {x:s.dates, y:s.refurb_min, name:'整備済品', mode:'lines+markers',
-      line:{color:'#ffb454', width:2}, marker:{size:6}, connectgaps:false},
-    {x:s.dates, y:s.sold_med, name:'メルカリ成約中央値', mode:'lines+markers',
-      line:{color:'#3dd68c', width:2, dash:'dot'}, marker:{size:6}, connectgaps:false},
-    {x:s.dates, y:s.ask_min, name:'メルカリ出品最安', mode:'lines+markers',
-      line:{color:'#f0a0c0', width:1.5}, marker:{size:5}, connectgaps:false},
+  const defs = [
+    {y:s.new_min, name:'新品最安', color:'#7eb8ff', dash:undefined, w:2},
+    {y:s.refurb_min, name:'整備済品', color:'#ffb454', dash:undefined, w:2},
+    {y:s.sold_med, name:'メルカリ成約中央値', color:'#3dd68c', dash:'dot', w:2},
+    {y:s.ask_min, name:'メルカリ出品最安', color:'#f0a0c0', dash:undefined, w:1.5},
   ];
+  const traces = defs.filter(d => hasData(d.y)).map(d => ({
+    x: s.dates, y: d.y, name: d.name, mode: 'lines+markers',
+    line: {color: d.color, width: d.w, dash: d.dash},
+    marker: {size: 6}, connectgaps: false
+  }));
+  if (!traces.length) {
+    el.innerHTML = '<p class="muted">このスペックの推移はまだありません</p>';
+    return;
+  }
   Plotly.newPlot('chart', traces, {
     margin: {t:16, r:16, b:48, l:72},
     paper_bgcolor: 'rgba(0,0,0,0)',
@@ -433,27 +581,108 @@ function draw(key) {
   }, {displayModeBar:false, responsive:true});
 }
 sel.addEventListener('change', () => draw(sel.value));
-if (keys.length) draw(sel.value || keys[0]);
-else document.getElementById('chart').innerHTML = '<p class="muted">推移データがまだありません。数日たつと線が伸びます。</p>';
+if (keys.length) {
+  const start = keys.includes(DEFAULT_SPEC) ? DEFAULT_SPEC : keys[0];
+  sel.value = start;
+  draw(start);
+} else {
+  document.getElementById('chart').innerHTML = '<p class="muted">推移データがまだありません。数日たつと線が伸びます。</p>';
+}
 
-/* inventory filters */
-const rows = [...document.querySelectorAll('#invTable tbody tr')];
-document.getElementById('filters').addEventListener('click', (e) => {
+/* tabs */
+const soldDays = { sold7: 7, sold30: 30 };
+let soldWindow = 7;
+document.getElementById('mainTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('.tab');
+  if (!btn) return;
+  document.querySelectorAll('#mainTabs .tab').forEach(t => t.classList.remove('on'));
+  btn.classList.add('on');
+  const tab = btn.dataset.tab;
+  const askPanel = document.getElementById('panel-ask');
+  const soldPanel = document.getElementById('panel-sold');
+  if (tab === 'ask') {
+    askPanel.classList.add('on');
+    soldPanel.classList.remove('on');
+  } else {
+    askPanel.classList.remove('on');
+    soldPanel.classList.add('on');
+    soldWindow = soldDays[tab] || 30;
+    applySoldFilter();
+  }
+});
+
+function matchFilter(tr, f) {
+  const src = tr.dataset.source || '';
+  const ultra = tr.dataset.ultra === '1';
+  const ram = parseInt(tr.dataset.ram, 10);
+  const ramUnknown = tr.dataset.ramUnknown === '1';
+  if (f === 'all') return true;
+  if (f === 'apple_refurb' || f === 'kakaku' || f === 'mercari') return src === f;
+  if (f === 'ultra') return ultra;
+  if (f === 'ram64') return !ramUnknown && ram >= 64;
+  if (f === 'ram96') return !ramUnknown && ram >= 96;
+  if (f === 'ramna') return ramUnknown;
+  return true;
+}
+
+function sortRows(tbody, mode) {
+  const rows = [...tbody.querySelectorAll('tr')].filter(tr => !tr.classList.contains('empty'));
+  const keyNum = (tr, name) => parseInt(tr.dataset[name], 10);
+  rows.sort((a, b) => {
+    if (mode === 'price-asc') return keyNum(a,'price') - keyNum(b,'price');
+    if (mode === 'price-desc') return keyNum(b,'price') - keyNum(a,'price');
+    if (mode === 'ram-asc') return keyNum(a,'ram') - keyNum(b,'ram');
+    if (mode === 'ram-desc') return keyNum(b,'ram') - keyNum(a,'ram');
+    if (mode === 'source') return (a.dataset.source||'').localeCompare(b.dataset.source||'');
+    if (mode === 'spec') return (a.dataset.spec||'').localeCompare(b.dataset.spec||'');
+    if (mode === 'date-desc') return keyNum(a,'days') - keyNum(b,'days');
+    return 0;
+  });
+  rows.forEach(r => tbody.appendChild(r));
+}
+
+let invFilter = 'all';
+function applyInvFilter() {
+  const tbody = document.querySelector('#invTable tbody');
+  tbody.querySelectorAll('tr').forEach(tr => {
+    if (tr.classList.contains('empty')) return;
+    tr.style.display = matchFilter(tr, invFilter) ? '' : 'none';
+  });
+}
+document.getElementById('invFilters').addEventListener('click', (e) => {
   const btn = e.target.closest('.chip');
   if (!btn) return;
-  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  document.querySelectorAll('#invFilters .chip').forEach(c => c.classList.remove('on'));
   btn.classList.add('on');
-  const f = btn.dataset.filter;
-  rows.forEach(tr => {
-    const src = (tr.querySelector('.src') || {}).className || '';
-    const spec = (tr.querySelector('code') || {}).textContent || '';
-    let show = true;
-    if (f === 'apple_refurb') show = src.includes('apple_refurb');
-    else if (f === 'kakaku') show = src.includes('kakaku');
-    else if (f === 'mercari') show = src.includes('mercari');
-    else if (f === 'ultra') show = /Ultra/i.test(spec);
-    tr.style.display = show ? '' : 'none';
+  invFilter = btn.dataset.filter;
+  applyInvFilter();
+});
+document.getElementById('invSort').addEventListener('change', (e) => {
+  sortRows(document.querySelector('#invTable tbody'), e.target.value);
+  applyInvFilter();
+});
+
+let soldFilter = 'all';
+function applySoldFilter() {
+  const tbody = document.querySelector('#soldTable tbody');
+  tbody.querySelectorAll('tr').forEach(tr => {
+    if (tr.classList.contains('empty')) return;
+    const days = parseInt(tr.dataset.days, 10) || 0;
+    const inWindow = days <= soldWindow;
+    tr.style.display = (inWindow && matchFilter(tr, soldFilter)) ? '' : 'none';
   });
+}
+document.getElementById('soldFilters').addEventListener('click', (e) => {
+  const btn = e.target.closest('.chip');
+  if (!btn) return;
+  document.querySelectorAll('#soldFilters .chip').forEach(c => c.classList.remove('on'));
+  btn.classList.add('on');
+  soldFilter = btn.dataset.filter;
+  applySoldFilter();
+});
+document.getElementById('soldSort').addEventListener('change', (e) => {
+  sortRows(document.querySelector('#soldTable tbody'), e.target.value);
+  applySoldFilter();
 });
 </script>
 </body>

@@ -4,6 +4,7 @@ __pycache__/
 .env
 watch.log
 watch.err
+*.log
 data/
 *.html.bak
 .DS_Store
