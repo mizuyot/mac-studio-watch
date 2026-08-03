@@ -2,7 +2,12 @@
 
 国内の Mac Studio 価格・在庫を自動収集し、静的HTMLと Discord 通知で見守るツールです。
 
-## できること
+## ダッシュボード（Web）
+
+公開ページ: https://mizuyot.github.io/mac-studio-watch/
+
+ローカル控え: `~/Documents/yotabot/成果物/mac_studio_watch/index.html`  
+（収集のたびに両方更新されます。Web側は GitHub へ推したあと反映）
 
 - Apple整備済品 / 公式定価 / 価格.com / メルカリ から取得
 - スペック正規化（`chip/cores/ram/ssd`）

@@ -18,8 +18,11 @@ import db
 import normalize
 
 JST = ZoneInfo("Asia/Tokyo")
+ROOT = Path(__file__).resolve().parent
 OUT_DIR = Path.home() / "Documents" / "yotabot" / "成果物" / "mac_studio_watch"
 OUT_FILE = OUT_DIR / "index.html"
+# GitHub Pages 用（リポジトリの docs/）
+DOCS_FILE = ROOT / "docs" / "index.html"
 
 SOURCE_LABEL = {
     "apple_refurb": "Apple整備済",
@@ -290,6 +293,19 @@ def generate(out_path: Optional[Path] = None) -> Path:
     info = _insights()
     now = datetime.now(JST).strftime("%Y-%m-%d %H:%M")
 
+    page = _render_html(inv, series, info, now)
+    out_path.write_text(page, encoding="utf-8")
+    print(f"[dashboard] wrote {out_path}")
+
+    # GitHub Pages 用にも同じ内容を書く（明示パス指定時はスキップ）
+    if out_path.resolve() != DOCS_FILE.resolve():
+        DOCS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        DOCS_FILE.write_text(page, encoding="utf-8")
+        print(f"[dashboard] wrote {DOCS_FILE}")
+    return out_path
+
+
+def _render_html(inv, series, info, now: str) -> str:
     # --- inventory rows ---
     inv_rows = []
     for r in inv:
@@ -863,9 +879,7 @@ document.getElementById('filters').addEventListener('click', (e) => {{
 </body>
 </html>
 """
-    out_path.write_text(page, encoding="utf-8")
-    print(f"[dashboard] wrote {out_path}")
-    return out_path
+    return page
 
 
 if __name__ == "__main__":
