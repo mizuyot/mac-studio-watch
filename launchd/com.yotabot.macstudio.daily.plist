@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.yotabot.macstudio.daily</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/yota/Documents/yotabot/mac_studio_watch/scripts/run_daily.sh</string>
+  </array>
+  <!-- 7:00 と 19:00 JST -->
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key><integer>7</integer>
+      <key>Minute</key><integer>0</integer>
+    </dict>
+    <dict>
+      <key>Hour</key><integer>19</integer>
+      <key>Minute</key><integer>0</integer>
+    </dict>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/yota/Documents/yotabot/mac_studio_watch</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TZ</key><string>Asia/Tokyo</string>
+    <key>PATH</key><string>/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/yota/Documents/yotabot/mac_studio_watch/watch.log</string>
+  <key>StandardErrorPath</key><string>/Users/yota/Documents/yotabot/mac_studio_watch/watch.err</string>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>

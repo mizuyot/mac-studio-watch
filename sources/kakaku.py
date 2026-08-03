@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""価格.com — Mac Studio 新品最安・取扱店舗数。"""
+from __future__ import annotations
+
+import re
+from typing import Any
+from urllib.parse import quote, urljoin
+
+from bs4 import BeautifulSoup
+
+import http_util
+import normalize
+
+SEARCH_URL = "https://kakaku.com/search_results/" + quote("Mac Studio") + "/"
+SOURCE = "kakaku"
+ACCESSORY_RE = re.compile(
+    r"スタンド|ケース|カバー|ロック|マウント|ドック|ケーブル|変換|アダプタ|Display",
+    re.I,
+)
+
+
+def _item_urls(html: str) -> list[tuple[str, str]]:
+    soup = BeautifulSoup(html, "html.parser")
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for a in soup.select("a[href*='/item/K']"):
+        title = a.get_text(" ", strip=True)
+        href = a.get("href") or ""
+        if "Mac Studio" not in title and "マックスタジオ" not in title:
+            continue
+        if ACCESSORY_RE.search(title):
+            continue
+        if not href.startswith("http"):
+            href = urljoin("https://kakaku.com", href)
+        # クエリ除去
+        href = href.split("?")[0]
+        if href in seen:
+            continue
+        seen.add(href)
+        out.append((title, href))
+    return out
+
+
+def _parse_item(html: str, fallback_title: str, url: str) -> dict[str, Any]:
+    soup = BeautifulSoup(html, "html.parser")
+    title_el = soup.select_one("h2, .p-item_name, title")
+    title = fallback_title
+    if title_el:
+        t = title_el.get_text(" ", strip=True)
+        t = re.sub(r"\s*価格比較.*$", "", t)
+        if t:
+            title = t
+
+    price = None
+    low = soup.select_one(".p-prdInfoLowprice")
+    if low:
+        m = re.search(r"([\d,]+)\s*円", low.get_text(" ", strip=True))
+        if m:
+            price = int(m.group(1).replace(",", ""))
+    if price is None:
+        m = re.search(r"最安価格[^\d]*([\d,]+)", html)
+        if m:
+            price = int(m.group(1).replace(",", ""))
+
+    shops = None
+    m = re.search(r"(\d+)\s*店舗", html)
+    if m:
+        shops = int(m.group(1))
+
+    # 店舗数は title に残して監査（専用カラム無し）
+    if shops is not None:
+        title = f"{title}（取扱{shops}店舗）"
+
+    return {
+        "title_raw": title,
+        "price_jpy": price,
+        "url": url,
+        "in_stock": True if (price is not None and (shops is None or shops > 0)) else None,
+    }
+
+
+def fetch() -> list[dict[str, Any]]:
+    resp = http_util.get(SEARCH_URL)
+    html = http_util.decode_html(resp)
+    urls = _item_urls(html)
+    if not urls:
+        raise RuntimeError("価格.com検索で Mac Studio 商品が見つかりません")
+
+    rows: list[dict[str, Any]] = []
+    # 本体SKUは少数。最大8件まで（間隔は http_util が担保）
+    for title, url in urls[:8]:
+        try:
+            ir = http_util.get(url)
+            item_html = http_util.decode_html(ir)
+            it = _parse_item(item_html, title, url)
+        except Exception as e:
+            print(f"[kakaku] item fail {url}: {e}")
+            continue
+        if it.get("price_jpy") is None:
+            # 欠測として残すが行は入れる
+            pass
+        spec = normalize.normalize_title(it["title_raw"])
+        rows.append(
+            {
+                "source": SOURCE,
+                "spec_key": spec,
+                "title_raw": it["title_raw"],
+                "price_jpy": it.get("price_jpy"),
+                "condition": "new",
+                "is_sold": False,
+                "in_stock": it.get("in_stock"),
+                "url": it.get("url"),
+            }
+        )
+    return rows
